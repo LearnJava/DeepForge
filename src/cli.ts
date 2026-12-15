@@ -23,6 +23,7 @@ function help(): void {
   console.log(`DeepForge ${VERSION}
 
 Usage:
+  deepforge [chat]            interactive session with slash commands
   deepforge init
   deepforge doctor
   deepforge run <task> [--resume <session-id>] [--yes]
@@ -63,16 +64,22 @@ async function askApproval(
   }
 }
 
-function createAgent(config: ReturnType<typeof loadConfig>, store: SessionStore, askUser = askApproval, autoYes = false) {
+function createAgent(
+  config: ReturnType<typeof loadConfig>,
+  store: SessionStore,
+  askUser = askApproval,
+  autoYes = false,
+  overrides: { model?: string; gate?: PermissionGate } = {}
+) {
   const provider = new DeepSeekProvider(config.apiKey, config.baseUrl, config.timeoutMs);
-  const gate = new PermissionGate(config.permissions);
+  const gate = overrides.gate ?? new PermissionGate(config.permissions);
   if (autoYes) {
     for (const category of ["read", "write", "execute", "destructive", "network"] as const) {
-      gate["config"].policies[category] = "allow";
+      gate.config.policies[category] = "allow";
     }
   }
   return new Agent(provider, store, createDefaultTools(), {
-    model: config.model,
+    model: overrides.model ?? config.model,
     maxTurns: config.maxTurns,
     maxOutputTokens: config.maxOutputTokens,
     maxToolCallsPerTurn: config.maxToolCallsPerTurn,
@@ -230,10 +237,26 @@ async function cmdUsage(store: SessionStore, config: ReturnType<typeof loadConfi
 
 async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
-  if (!command || command === "--help" || command === "-h") return help();
+  if (command === "--help" || command === "-h") return help();
 
   const config = loadConfig();
   const store = new SessionStore(config.workspace);
+
+  // Bare `deepforge` or `deepforge chat` starts the interactive REPL.
+  if (!command || command === "chat") {
+    const gate = new PermissionGate(config.permissions);
+    const { runRepl } = await import("./repl.js");
+    return runRepl({
+      config,
+      store,
+      gate,
+      newSessionId,
+      createAgent: overrides => createAgent(config, store, askApproval, overrides.autoYes ?? false, {
+        ...(overrides.model !== undefined ? { model: overrides.model } : {}),
+        gate: overrides.gate ?? gate
+      })
+    });
+  }
 
   if (command === "init") return cmdInit(config);
   if (command === "doctor") return cmdDoctor(config);

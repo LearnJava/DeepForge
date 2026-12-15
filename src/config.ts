@@ -1,4 +1,5 @@
 import "dotenv/config";
+import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { DEFAULT_POLICIES, type PermissionConfig } from "./runtime/permissions.js";
@@ -56,8 +57,33 @@ function parsePolicyEnv(env: Record<string, string | undefined>): PermissionConf
   return { policies, toolPolicies: {} };
 }
 
+/**
+ * Loads `.deepforge/config.json` from the workspace. Keys use the same names
+ * as environment variables (DEEPSEEK_*, DEEPFORGE_*). Secrets must NOT be
+ * stored here — API keys live in .env / environment only.
+ */
+function loadProjectConfig(cwd: string): Record<string, string> {
+  const file = path.join(cwd, ".deepforge", "config.json");
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>;
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") out[k] = String(v);
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 export function loadConfig(cwd = process.cwd()): AppConfig {
-  const env = schema.parse(process.env);
+  // Precedence: project config < environment < (future CLI flags).
+  // Only env vars that are actually set override the file.
+  const fileConfig = loadProjectConfig(cwd);
+  const definedEnv = Object.fromEntries(
+    Object.entries(process.env).filter(([, v]) => v !== undefined)
+  ) as Record<string, string>;
+  const env = schema.parse({ ...fileConfig, ...definedEnv });
   return {
     apiKey: env.DEEPSEEK_API_KEY,
     baseUrl: env.DEEPSEEK_BASE_URL.replace(/\/+$/, ""),
