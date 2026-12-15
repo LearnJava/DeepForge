@@ -53,18 +53,22 @@ No shared server, no server-per-session.
 - Extra tests: corrupt state, cross-resume budget/repeat persistence,
   lock release, final-state save.
 
-## Stage 2 — Process-per-session ⬜ NEXT (needs approval)
+## Stage 2 — Process-per-session ✅ DONE (branch stage/2-process-per-session)
 
-- `deepforge run "task" [--session <id>]`, `deepforge resume <id>` —
-  already implemented; verify isolation of ID/history/permissions/
-  budget/config/state across sessions.
-- Session lock: exists (`session-lock.ts`); extend checks — PID liveness,
-  stale detection, double-launch rejection (partially done).
-- Process control interface for AgentForge: spawn, task/session/workspace/
-  model/budget passing via env (never CLI args for secrets), stdout/stderr,
-  exit code, stop signal. No background server.
-- Checks: parallel sessions, sequential tasks, Ctrl+C, crash + resume,
-  double-launch attempt. Windows + Linux.
+- Session lock hardened: PID liveness (EPERM=alive), dead-PID 2s grace,
+  corrupt-lock 10min stale, ownership token + identity-checked release,
+  atomic rename-based stale recovery (no double ownership).
+- Headless env contract: DEEPFORGE_TASK/SESSION_ID/COMMAND/YES/EVENT_LOG;
+  non-TTY `ask` auto-denies; stable exit codes 0/1/2/3/4/5/130.
+- `src/sdk.ts` spawnDeepforge() for AgentForge: env-based params, piped
+  stdout/stderr, wait(), stop() (SIGINT→SIGTERM→SIGKILL escalation).
+- Opt-in JSONL event log (DEEPFORGE_EVENT_LOG, v:1) via agent onEvent hook.
+- docs/PROCESS_CONTROL.md — full contract + Node example.
+- Integration tests: 6 real-process tests (parallel isolation, lock
+  conflict exit 3, crash→resume, stop→resume, event log, headless env).
+- `run`/`resume` isolation verified across ID/history/permissions/budget/
+  config/state (two workspaces, two processes — integration test).
+- Checks done on Windows; Linux CI pending (see Stage 2 report).
 
 ## Stage 3 — Context Engine ⬜
 

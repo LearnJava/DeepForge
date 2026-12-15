@@ -102,14 +102,14 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing · ❓ untested in produc
 ### Tests
 | Feature | Status |
 |---|---|
-| tests/ directory | ✅ 61 tests: provider, agent, loop, store, tools, permissions, budget (Stage 1.6 + 1.5 hardening) |
+| tests/ directory | ✅ 67 tests: provider, agent, loop, store, tools, permissions, budget + 6 real-process integration tests (Stage 2) |
 
 ## Known issues carried into Stage 2+
 
 1. ~~Loop counter resets per `Agent.run()`~~ — fixed: persisted runtime state.
 2. ~~`read_file` can read `.env`~~ — fixed: sensitive-path deny.
 3. `run_command` risk classification is heuristic — unusual destructive commands may be missed (still gated by `execute`/`destructive` ask policies).
-4. Session lock is advisory (lockfile); a process ignoring it could still write — JSONL appends are atomic per line but interleaving is possible in theory.
+4. Session lock is advisory (lockfile); a process ignoring it could still write — JSONL appends are atomic per line but interleaving is possible in theory. Stage 2: lock now has PID liveness, ownership token, atomic stale recovery; double-run rejected with exit 3.
 5. Price schedules: none shipped by default → cost shows "unavailable" until user supplies `DEEPFORGE_PRICE_SCHEDULE` JSON.
 6. Legacy sessions (pre-meta events) show `status=?` in `sessions` — cosmetic.
 7. Live smoke covered read/run_command/resume; write_file/apply_patch approval UX verified only via unit tests, not live.

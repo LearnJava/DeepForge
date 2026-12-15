@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import type {
+  AgentEvent,
   AgentResult,
   AgentStatus,
   ApprovalAnswer,
@@ -51,6 +52,8 @@ export interface AgentOptions {
   permissions: PermissionGate;
   /** Estimate USD cost of a usage record; undefined = unknown. */
   costEstimator?: (usage: Usage, model: string) => number | undefined;
+  /** Optional observability hook (event log, metrics). Never blocks the loop. */
+  onEvent?: (event: AgentEvent) => void;
   /** Called when a tool needs user confirmation. */
   askUser: (toolName: string, category: PermissionCategory, description: string, preview?: string) => Promise<ApprovalAnswer>;
 }
@@ -133,6 +136,7 @@ export class Agent {
         messages.push(...bounded.messages);
       }
 
+      this.options.onEvent?.({ type: "llm_request", data: { turn, model: this.options.model } });
       let result;
       try {
         result = await this.provider.complete({
@@ -160,6 +164,10 @@ export class Agent {
 
       messages.push(result.message);
       await this.store.saveMessage(sessionId, result.message);
+      this.options.onEvent?.({
+        type: "llm_response",
+        data: { turn, model: result.model, toolCalls: (result.message.tool_calls ?? []).length, usage: result.usage }
+      });
 
       const calls = result.message.tool_calls ?? [];
       if (calls.length === 0) {
@@ -175,6 +183,7 @@ export class Agent {
 
       for (const call of [...executable, ...overflow]) {
         totals.toolCalls++;
+        this.options.onEvent?.({ type: "tool_call", data: { turn, name: call.name } });
         const isOverflow = overflow.includes(call);
         const toolMessage = isOverflow
           ? await this.respondTool(sessionId, messages, call, `Tool call limit per turn exceeded (${this.options.maxToolCallsPerTurn}).`)
@@ -182,6 +191,10 @@ export class Agent {
         if (toolMessage === "loop") {
           return finish("failed", loopMessage(call), turn + 1);
         }
+        this.options.onEvent?.({
+          type: "tool_result",
+          data: { turn, name: call.name, preview: (toolMessage.content ?? "").slice(0, 160) }
+        });
         await persistState();
       }
     }
