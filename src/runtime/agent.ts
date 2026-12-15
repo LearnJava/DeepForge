@@ -1,16 +1,20 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import type {
   AgentResult,
   AgentStatus,
+  ApprovalAnswer,
   Budget,
   ChatMessage,
+  CompletionRequest,
+  CompletionResult,
   PermissionCategory,
   Tool,
-  ToolContext
+  ToolContext,
+  Usage
 } from "../types.js";
-import { DeepSeekProvider } from "../provider/deepseek.js";
-import { SessionStore } from "../storage/session-store.js";
+import { SessionStore, type RuntimeState } from "../storage/session-store.js";
 import { PermissionGate } from "./permissions.js";
 import { validateArgs, ArgumentError } from "../tools/schema.js";
 
@@ -25,6 +29,12 @@ Verify your work: inspect diffs and run relevant tests before declaring success.
 At completion report: summary, changed files, verification performed, results, and risks.`;
 
 const TOOL_EXEC_TIMEOUT_MS = 300_000;
+const DEFAULT_MAX_HISTORY_CHARS = 400_000;
+
+/** Minimal provider contract — DeepSeekProvider satisfies it; tests inject mocks. */
+export interface ProviderLike {
+  complete(request: CompletionRequest): Promise<CompletionResult>;
+}
 
 export interface AgentOptions {
   model: string;
@@ -35,11 +45,14 @@ export interface AgentOptions {
   maxFileBytes: number;
   maxCommandSeconds: number;
   loopRepeatLimit: number;
+  maxHistoryChars: number;
   workspace: string;
   budget: Budget;
   permissions: PermissionGate;
+  /** Estimate USD cost of a usage record; undefined = unknown. */
+  costEstimator?: (usage: Usage, model: string) => number | undefined;
   /** Called when a tool needs user confirmation. */
-  askUser: (toolName: string, category: PermissionCategory, description: string, preview?: string) => Promise<import("../types.js").ApprovalAnswer>;
+  askUser: (toolName: string, category: PermissionCategory, description: string, preview?: string) => Promise<ApprovalAnswer>;
 }
 
 interface Totals {
@@ -48,11 +61,12 @@ interface Totals {
   completionTokens: number;
   cachedTokens: number;
   toolCalls: number;
+  costUsd: number;
 }
 
 export class Agent {
   constructor(
-    private readonly provider: DeepSeekProvider,
+    private readonly provider: ProviderLike,
     private readonly store: SessionStore,
     private readonly tools: Tool[],
     private readonly options: AgentOptions
@@ -60,12 +74,25 @@ export class Agent {
 
   async run(task: string | undefined, sessionId: string, resume = false, signal?: AbortSignal): Promise<AgentResult> {
     const messages = await this.initialMessages(task, sessionId, resume);
-    const totals: Totals = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, toolCalls: 0 };
-    const repeatCounts = new Map<string, number>();
+    const state = await this.store.loadRuntimeState(sessionId);
+    const totals: Totals = {
+      requests: state.totals.requests,
+      promptTokens: state.totals.promptTokens,
+      completionTokens: state.totals.completionTokens,
+      cachedTokens: state.totals.cachedTokens,
+      toolCalls: state.totals.toolCalls,
+      costUsd: state.totals.costUsd
+    };
     let mutatingToolUsed = false;
+
+    const persistState = async () => {
+      state.totals = { ...totals };
+      await this.store.saveRuntimeState(sessionId, state);
+    };
 
     const finish = async (status: AgentStatus, answer: string, turnsUsed: number): Promise<AgentResult> => {
       await this.store.saveState(sessionId, status);
+      await persistState();
       return { status, answer, sessionId, turnsUsed, toolCallsUsed: totals.toolCalls };
     };
 
@@ -83,6 +110,16 @@ export class Agent {
 
       const budgetStatus = this.checkBudget(totals);
       if (budgetStatus) return finish(budgetStatus, this.budgetMessage(totals), turn);
+
+      const bounded = this.enforceHistoryLimit(messages);
+      if (bounded.compacted) {
+        await this.store.append(sessionId, {
+          type: "state", at: new Date().toISOString(),
+          data: { status: "compacted", detail: `history reduced to ${bounded.messages.length} messages` }
+        });
+        messages.length = 0;
+        messages.push(...bounded.messages);
+      }
 
       let result;
       try {
@@ -104,6 +141,8 @@ export class Agent {
         totals.promptTokens += result.usage.promptTokens ?? 0;
         totals.completionTokens += result.usage.completionTokens ?? 0;
         totals.cachedTokens += result.usage.cachedPromptTokens ?? 0;
+        const cost = this.options.costEstimator?.(result.usage, result.model);
+        if (cost !== undefined) totals.costUsd += cost;
         await this.store.saveUsage(sessionId, result.usage, result.model, result.latencyMs);
       }
 
@@ -127,10 +166,11 @@ export class Agent {
         const isOverflow = overflow.includes(call);
         const toolMessage = isOverflow
           ? await this.respondTool(sessionId, messages, call, `Tool call limit per turn exceeded (${this.options.maxToolCallsPerTurn}).`)
-          : await this.dispatchTool(sessionId, messages, toolContext, call, repeatCounts, () => { mutatingToolUsed = true; });
+          : await this.dispatchTool(sessionId, messages, toolContext, call, state, () => { mutatingToolUsed = true; });
         if (toolMessage === "loop") {
           return finish("failed", loopMessage(call), turn + 1);
         }
+        await persistState();
       }
     }
 
@@ -176,43 +216,62 @@ export class Agent {
     return messages;
   }
 
-  /** Returns "loop" when a repeated identical call trips the detector. */
+  /**
+   * Returns "loop" when a repeated identical call (same name+args producing the
+   * same result) trips the persisted detector. State lives in the session's
+   * runtime state file, so it survives process restarts and resumes.
+   */
   private async dispatchTool(
     sessionId: string,
     messages: ChatMessage[],
     context: ToolContext,
     call: { id: string; name: string; arguments: string },
-    repeatCounts: Map<string, number>,
+    state: RuntimeState,
     markMutating: () => void
   ): Promise<"loop" | ChatMessage> {
+    const key = repeatKey(call.name, call.arguments);
+    const prior = state.repeatCalls[key];
+    if (prior && prior.count >= this.options.loopRepeatLimit) {
+      // Still answer the tool_call so the transcript pairing stays valid,
+      // then signal the loop so the run stops.
+      await this.respondTool(sessionId, messages, call,
+        `Loop guard: "${call.name}" already produced identical results ${prior.count} times; call blocked.`);
+      return "loop";
+    }
+
+    let content: string;
     const tool = this.tools.find(t => t.definition.function.name === call.name);
 
     let args: unknown;
     try {
       args = JSON.parse(call.arguments);
     } catch {
-      return this.respondTool(sessionId, messages, call, "Invalid JSON arguments.");
+      content = "Invalid JSON arguments.";
+      this.recordRepeat(state, key, content);
+      return this.respondTool(sessionId, messages, call, content);
     }
 
-    // Loop detection on identical calls.
-    const key = `${call.name}:${call.arguments}`;
-    const seen = (repeatCounts.get(key) ?? 0) + 1;
-    repeatCounts.set(key, seen);
-    if (seen >= this.options.loopRepeatLimit) return "loop";
-
-    if (!tool) return this.respondTool(sessionId, messages, call, `Unknown tool: ${call.name}`);
+    if (!tool) {
+      content = `Unknown tool: ${call.name}`;
+      this.recordRepeat(state, key, content);
+      return this.respondTool(sessionId, messages, call, content);
+    }
 
     try {
       validateArgs(tool.definition.function.parameters, args);
     } catch (error) {
       const detail = error instanceof ArgumentError ? error.message : "Invalid arguments.";
-      return this.respondTool(sessionId, messages, call, `Argument validation failed: ${detail}`);
+      content = `Argument validation failed: ${detail}`;
+      this.recordRepeat(state, key, content);
+      return this.respondTool(sessionId, messages, call, content);
     }
 
     // Central permission gate.
     const decision = this.options.permissions.decide(tool, args);
     if (decision === "deny") {
-      return this.respondTool(sessionId, messages, call, `Denied by permission policy (${tool.categoryFor?.(args) ?? tool.category}).`);
+      content = `Denied by permission policy (${tool.categoryFor?.(args) ?? tool.category}).`;
+      this.recordRepeat(state, key, content);
+      return this.respondTool(sessionId, messages, call, content);
     }
     if (decision === "ask") {
       const description = tool.summarize?.(args) ?? `${tool.definition.function.name}(${call.arguments.slice(0, 200)})`;
@@ -224,7 +283,9 @@ export class Agent {
         preview
       );
       if (answer === "deny") {
-        return this.respondTool(sessionId, messages, call, "Denied by user.");
+        content = "Denied by user.";
+        this.recordRepeat(state, key, content);
+        return this.respondTool(sessionId, messages, call, content);
       }
       if (answer === "session") this.options.permissions.grantSession(tool.definition.function.name);
     }
@@ -237,10 +298,26 @@ export class Agent {
     } catch (error) {
       toolResult = { ok: false, output: "", error: `Tool execution failed: ${error instanceof Error ? error.message : String(error)}` };
     }
-    const content = toolResult.ok
+    content = toolResult.ok
       ? toolResult.output
       : `ERROR: ${toolResult.error ?? toolResult.output}`;
-    return this.respondTool(sessionId, messages, call, truncateToolOutput(content, this.options.maxToolOutputChars));
+    content = truncateToolOutput(content, this.options.maxToolOutputChars);
+    this.recordRepeat(state, key, content);
+    return this.respondTool(sessionId, messages, call, content);
+  }
+
+  /**
+   * Repeat counting only grows when the SAME call produces the SAME result.
+   * A changed result (e.g. file edited between reads) resets the counter,
+   * so legitimate repeated calls are not blocked.
+   */
+  private recordRepeat(state: RuntimeState, key: string, content: string): void {
+    const hash = createHash("sha1").update(content).digest("hex").slice(0, 16);
+    const prev = state.repeatCalls[key];
+    state.repeatCalls[key] = {
+      count: prev && prev.resultHash === hash ? prev.count + 1 : 1,
+      resultHash: hash
+    };
   }
 
   private async respondTool(
@@ -260,11 +337,51 @@ export class Agent {
     if (!b) return undefined;
     if (b.maxTotalTokens !== undefined && totals.promptTokens + totals.completionTokens >= b.maxTotalTokens) return "budget_exceeded";
     if (b.maxRequests !== undefined && totals.requests >= b.maxRequests) return "budget_exceeded";
+    if (b.maxCostUsd !== undefined && totals.costUsd >= b.maxCostUsd) return "budget_exceeded";
     return undefined;
   }
 
   private budgetMessage(totals: Totals): string {
-    return `Budget limit reached (requests=${totals.requests}, tokens=${totals.promptTokens + totals.completionTokens}). Task is not verified as complete.`;
+    const parts = [`requests=${totals.requests}`, `tokens=${totals.promptTokens + totals.completionTokens}`];
+    if (totals.costUsd > 0) parts.push(`cost=$${totals.costUsd.toFixed(4)}`);
+    return `Budget limit reached (${parts.join(", ")}). Task is not verified as complete.`;
+  }
+
+  /**
+   * Bounds history size. Keeps system + first user message + a valid suffix of
+   * complete turns (assistant+tool groups are never split). Deterministic
+   * safety net; the structured compactor arrives with the context engine.
+   */
+  private enforceHistoryLimit(messages: ChatMessage[]): { messages: ChatMessage[]; compacted: boolean } {
+    const limit = this.options.maxHistoryChars || DEFAULT_MAX_HISTORY_CHARS;
+    const size = () => JSON.stringify(messages).length;
+    if (size() <= limit) return { messages, compacted: false };
+
+    const head = messages.slice(0, 2); // system + first user task
+    const rest = messages.slice(2);
+    // Valid cut points: indices where a new turn group starts (non-tool role).
+    const cutCandidates: number[] = [];
+    for (let i = 0; i < rest.length; i++) {
+      if (rest[i]!.role !== "tool") cutCandidates.push(i);
+    }
+    // Pick the earliest cut that brings suffix under budget (keep as much as fits from the end).
+    let chosen = -1;
+    for (const cut of cutCandidates) {
+      const candidate = [...head, ...rest.slice(cut)];
+      if (JSON.stringify(candidate).length <= limit) { chosen = cut; break; }
+    }
+    if (chosen < 0) {
+      // Even the smallest valid suffix is too big — keep only head + last message.
+      const last = rest[rest.length - 1];
+      const candidate = last ? [...head, last] : head;
+      return { messages: candidate, compacted: true };
+    }
+    const omitted = chosen;
+    const summary: ChatMessage = {
+      role: "user",
+      content: `[context compaction] ${omitted} earlier message(s) were omitted to fit the context budget. Key state: see session transcript on disk.`
+    };
+    return { messages: [...head, summary, ...rest.slice(chosen)], compacted: true };
   }
 
   /** Post-completion evidence: capture git state if the workspace is a repo. */
@@ -280,8 +397,24 @@ export class Agent {
   }
 }
 
+function repeatKey(name: string, args: string): string {
+  // Normalize JSON args so {"a":1,"b":2} and {"b":2,"a":1} are the same call.
+  let normalized = args;
+  try {
+    normalized = stableStringify(JSON.parse(args));
+  } catch { /* keep raw */ }
+  return `${name}:${normalized}`;
+}
+
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  const obj = value as Record<string, unknown>;
+  return `{${Object.keys(obj).sort().map(k => `${JSON.stringify(k)}:${stableStringify(obj[k])}`).join(",")}}`;
+}
+
 function loopMessage(call: { name: string }): string {
-  return `Agent loop detected: tool "${call.name}" was invoked with identical arguments ${"repeatedly"}. Stopping to avoid an infinite loop.`;
+  return `Agent loop detected: tool "${call.name}" produced identical results too many times. Stopping to avoid an infinite loop.`;
 }
 
 function truncateToolOutput(content: string, max: number): string {

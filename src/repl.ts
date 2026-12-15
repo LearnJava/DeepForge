@@ -7,12 +7,13 @@ import type { Agent } from "./runtime/agent.js";
 import type { PermissionGate } from "./runtime/permissions.js";
 import type { PermissionCategory, PermissionPolicy } from "./types.js";
 import { loadPriceSchedules } from "./usage/pricing.js";
+import type { PriceFile } from "./usage/pricing.js";
 import { summarizeUsage, formatSummary } from "./usage/report.js";
 
 export interface ReplDeps {
   config: AppConfig;
   store: SessionStore;
-  createAgent: (overrides: { model?: string; autoYes?: boolean; gate?: PermissionGate }) => Agent;
+  createAgent: (overrides: { model?: string; autoYes?: boolean; gate?: PermissionGate; schedules?: PriceFile["schedules"] }) => Agent;
   gate: PermissionGate;
   newSessionId: () => string;
 }
@@ -40,6 +41,7 @@ export async function runRepl(deps: ReplDeps): Promise<void> {
   let autoYes = false;
   let busy = false;
   let currentAbort: AbortController | undefined;
+  const replSchedules = await loadPriceSchedules(config.priceSchedulePath);
 
   const effectiveConfig = () => ({
     ...config,
@@ -162,7 +164,7 @@ export async function runRepl(deps: ReplDeps): Promise<void> {
     currentAbort = new AbortController();
     try {
       const cfg = effectiveConfig();
-      const agent = deps.createAgent({ model: cfg.model, autoYes, gate });
+      const agent = deps.createAgent({ model: cfg.model, autoYes, gate, schedules: replSchedules });
       const isFirst = (await store.summarize(sessionId)).messageCount === 0;
       const result = await agent.run(line, sessionId, !isFirst, currentAbort.signal);
       out(`\n[${result.status}] turns=${result.turnsUsed} toolCalls=${result.toolCallsUsed}`);

@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { Tool, ToolContext, ToolResult } from "../types.js";
-import { isIgnoredName, resolveInside } from "./paths.js";
+import { isIgnoredName, isSensitivePath, resolveInside } from "./paths.js";
 import { validateArgs } from "./schema.js";
 
 function truncate(value: string, max: number): string {
@@ -103,6 +103,7 @@ export function createFsTools(): Tool[] {
       try {
         validateArgs(readFile.definition.function.parameters, args);
         const input = args as { path: string; offset?: number; limit?: number };
+        if (isSensitivePath(input.path)) throw new Error("Refusing to read a sensitive file (credentials/secrets are not exposed to the model).");
         const target = await resolveInside(context.workspace, input.path);
         const stat = await fs.stat(target);
         const maxBytes = context.maxFileBytes ?? 200_000;
@@ -182,6 +183,8 @@ export function createFsTools(): Tool[] {
             if (entry.isDirectory()) {
               await walk(full);
             } else if (entry.isFile()) {
+              const relForCheck = path.relative(context.workspace, full).split(path.sep).join("/");
+              if (isSensitivePath(relForCheck)) continue;
               const stat = await fs.stat(full);
               if (stat.size > MAX_SEARCH_FILE_BYTES || stat.size === 0) continue;
               filesScanned++;

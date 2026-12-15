@@ -23,6 +23,24 @@ export interface SessionMeta {
   usageCount: number;
 }
 
+/** Mutable per-session runtime state persisted between process runs. */
+export interface RuntimeState {
+  version: 1;
+  /** key = toolName + normalized args; value tracks consecutive identical results. */
+  repeatCalls: Record<string, { count: number; resultHash: string }>;
+  totals: { requests: number; promptTokens: number; completionTokens: number; cachedTokens: number; toolCalls: number; costUsd: number };
+  updatedAt: string;
+}
+
+export function emptyRuntimeState(): RuntimeState {
+  return {
+    version: 1,
+    repeatCalls: {},
+    totals: { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, toolCalls: 0, costUsd: 0 },
+    updatedAt: new Date().toISOString()
+  };
+}
+
 export class SessionStore {
   private readonly dir: string;
 
@@ -138,6 +156,41 @@ export class SessionStore {
       if (e.type === "state") meta.status = (e.data as { status: AgentStatus }).status;
     }
     return meta;
+  }
+
+  /** Atomic JSON snapshot (tmp + rename) for recovery/debugging. */
+  async writeSnapshot(sessionId: string, name: string, data: unknown): Promise<string> {
+    await fs.mkdir(path.join(this.dir, "..", "snapshots"), { recursive: true });
+    const file = path.join(this.dir, "..", "snapshots", `${sessionId}-${name}.json`);
+    const tmp = `${file}.tmp`;
+    await fs.writeFile(tmp, JSON.stringify(data, null, 2), "utf8");
+    await fs.rename(tmp, file);
+    return file;
+  }
+
+  private stateFile(sessionId: string): string {
+    return path.join(this.dir, `${sessionId}.state.json`);
+  }
+
+  async saveRuntimeState(sessionId: string, state: RuntimeState): Promise<void> {
+    state.updatedAt = new Date().toISOString();
+    const file = this.stateFile(sessionId);
+    await fs.mkdir(this.dir, { recursive: true });
+    const tmp = `${file}.tmp`;
+    await fs.writeFile(tmp, JSON.stringify(state), "utf8");
+    await fs.rename(tmp, file);
+  }
+
+  async loadRuntimeState(sessionId: string): Promise<RuntimeState> {
+    try {
+      const parsed = JSON.parse(await fs.readFile(this.stateFile(sessionId), "utf8")) as RuntimeState;
+      if (parsed.version !== 1 || typeof parsed.repeatCalls !== "object" || !parsed.totals) {
+        return emptyRuntimeState();
+      }
+      return parsed;
+    } catch {
+      return emptyRuntimeState();
+    }
   }
 
   async exportSession(sessionId: string): Promise<string> {

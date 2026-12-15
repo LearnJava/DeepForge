@@ -59,3 +59,18 @@ const DEFAULT_IGNORED = new Set([
 export function isIgnoredName(name: string, extra: ReadonlySet<string> = DEFAULT_IGNORED): boolean {
   return extra.has(name) || name.endsWith(".min.js") || name.endsWith(".map");
 }
+
+/** Files that must never be read into model context (secrets). */
+const SENSITIVE_PATTERNS: RegExp[] = [
+  /(^|[/\\])\.env($|\.|\b)/i,
+  /\.(pem|key|p12|pfx|jks|keystore)$/i,
+  /(^|[/\\])(id_rsa|id_ed25519|id_ecdsa|credentials?|secrets?)(\.|$)/i,
+  /(^|[/\\])\.netrc$/i,
+  /(^|[/\\])\.npmrc$/i,
+  /(^|[/\\])\.pypirc$/i
+];
+
+export function isSensitivePath(requested: string): boolean {
+  const normalized = requested.replace(/\\/g, "/");
+  return SENSITIVE_PATTERNS.some(p => p.test(normalized));
+}

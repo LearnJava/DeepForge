@@ -12,7 +12,10 @@ import { SessionStore } from "./storage/session-store.js";
 import { createDefaultTools } from "./tools/index.js";
 import { Agent } from "./runtime/agent.js";
 import { PermissionGate } from "./runtime/permissions.js";
-import { loadPriceSchedules } from "./usage/pricing.js";
+import { acquireSessionLock, SessionLockError } from "./runtime/session-lock.js";
+import { loadPriceSchedules, findSchedule } from "./usage/pricing.js";
+import { estimateCost } from "./usage/cost-ledger.js";
+import type { PriceFile } from "./usage/pricing.js";
 import { summarizeUsage, formatSummary, type UsageRecord } from "./usage/report.js";
 import type { ApprovalAnswer, PermissionCategory } from "./types.js";
 
@@ -64,12 +67,22 @@ async function askApproval(
   }
 }
 
+type Schedules = PriceFile["schedules"];
+
+function makeCostEstimator(schedules: Schedules) {
+  if (!schedules.length) return undefined;
+  return (usage: Parameters<typeof estimateCost>[0], model: string) => {
+    const s = findSchedule(schedules, model);
+    return s ? estimateCost(usage, s) : undefined;
+  };
+}
+
 function createAgent(
   config: ReturnType<typeof loadConfig>,
   store: SessionStore,
   askUser = askApproval,
   autoYes = false,
-  overrides: { model?: string; gate?: PermissionGate } = {}
+  overrides: { model?: string; gate?: PermissionGate; schedules?: Schedules } = {}
 ) {
   const provider = new DeepSeekProvider(config.apiKey, config.baseUrl, config.timeoutMs);
   const gate = overrides.gate ?? new PermissionGate(config.permissions);
@@ -78,6 +91,7 @@ function createAgent(
       gate.config.policies[category] = "allow";
     }
   }
+  const costEstimator = makeCostEstimator(overrides.schedules ?? []);
   return new Agent(provider, store, createDefaultTools(), {
     model: overrides.model ?? config.model,
     maxTurns: config.maxTurns,
@@ -87,9 +101,11 @@ function createAgent(
     maxFileBytes: config.maxFileBytes,
     maxCommandSeconds: config.maxCommandSeconds,
     loopRepeatLimit: config.loopRepeatLimit,
+    maxHistoryChars: config.maxHistoryChars,
     workspace: config.workspace,
     budget: config.budget,
     permissions: gate,
+    ...(costEstimator ? { costEstimator } : {}),
     askUser: autoYes ? async () => "allow" : askUser
   });
 }
@@ -97,6 +113,7 @@ function createAgent(
 async function runAgent(config: ReturnType<typeof loadConfig>, store: SessionStore, task: string | undefined, sessionId: string, resume: boolean, autoYes: boolean): Promise<void> {
   if (!config.model) throw new Error("DEEPSEEK_MODEL is missing.");
   if (!config.apiKey) throw new Error("DEEPSEEK_API_KEY is missing. Set it in .env.");
+  const lock = acquireSessionLock(config.workspace, sessionId);
   const controller = new AbortController();
   const onSigint = () => {
     console.log("\nInterrupt received — finishing current step and saving state...");
@@ -104,13 +121,15 @@ async function runAgent(config: ReturnType<typeof loadConfig>, store: SessionSto
   };
   process.on("SIGINT", onSigint);
   try {
-    const agent = createAgent(config, store, askApproval, autoYes);
+    const schedules = await loadPriceSchedules(config.priceSchedulePath);
+    const agent = createAgent(config, store, askApproval, autoYes, { schedules });
     const result = await agent.run(task, sessionId, resume, controller.signal);
     console.log(`\n[${result.status}] turns=${result.turnsUsed} toolCalls=${result.toolCallsUsed}`);
     console.log(result.answer);
     console.log(`\nSession: ${sessionId}`);
   } finally {
     process.off("SIGINT", onSigint);
+    lock.release();
   }
 }
 
@@ -253,7 +272,8 @@ async function main(): Promise<void> {
       newSessionId,
       createAgent: overrides => createAgent(config, store, askApproval, overrides.autoYes ?? false, {
         ...(overrides.model !== undefined ? { model: overrides.model } : {}),
-        gate: overrides.gate ?? gate
+        gate: overrides.gate ?? gate,
+        ...(overrides.schedules ? { schedules: overrides.schedules } : {})
       })
     });
   }
@@ -266,13 +286,22 @@ async function main(): Promise<void> {
 
   if (command === "run") {
     const resumeIdx = args.indexOf("--resume");
+    const sessionIdx = args.indexOf("--session");
     const resumeId = resumeIdx >= 0 ? args[resumeIdx + 1] : undefined;
+    const givenId = sessionIdx >= 0 ? args[sessionIdx + 1] : undefined;
     const autoYes = args.includes("--yes") || args.includes("-y");
-    const task = args.filter((a, i) => !a.startsWith("-") && i !== resumeIdx + 1).join(" ").trim();
-    const sessionId = resumeId ?? newSessionId();
+    const skip = new Set<number>();
+    for (const [i, a] of args.entries()) {
+      if (a === "--resume" || a === "--session" || a === "--yes" || a === "-y") skip.add(i);
+      if ((a === "--resume" || a === "--session") && args[i + 1]) skip.add(i + 1);
+    }
+    const task = args.filter((_, i) => !skip.has(i)).join(" ").trim();
+    const sessionId = resumeId ?? givenId ?? newSessionId();
+    // --session/--resume continue an existing session; a fresh id starts new.
+    const hasHistory = (await store.getMessages(sessionId)).length > 0;
     console.log(`DeepForge | model=${config.model || "?"} | workspace=${config.workspace}`);
-    console.log(`Session: ${sessionId}${resumeId ? " (resumed)" : ""}`);
-    return runAgent(config, store, task || undefined, sessionId, Boolean(resumeId), autoYes);
+    console.log(`Session: ${sessionId}${hasHistory ? " (resumed)" : ""}`);
+    return runAgent(config, store, task || undefined, sessionId, hasHistory, autoYes);
   }
 
   if (command === "resume") {
