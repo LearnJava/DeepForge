@@ -1,21 +1,28 @@
 # Roadmap
 
-## M0 — Foundation (current)
+## M0 — Foundation ✅
 - [x] Repository structure and architecture baseline
 - [x] TypeScript strict-mode setup
-- [x] Environment/config loader
-- [x] OpenAI-compatible provider adapter
-- [x] Session JSONL persistence
-- [x] Usage and cost ledger
-- [x] Initial workspace tools and permission gate
-- [ ] Install dependencies and run build/test in target environment
+- [x] Environment/config loader (+ `.deepforge/config.json`)
+- [x] OpenAI-compatible provider adapter (retry, abort, reasoning_content)
+- [x] Session JSONL persistence (+ runtime state, lock, snapshots)
+- [x] Usage and cost ledger (+ price schedules, budget enforcement)
+- [x] Tool registry with centralized permission gate (8 tools)
 
-## M1 — Reliable single-agent runtime
-- [ ] Agent loop with tool-call round trips
-- [ ] Tool schema validation and robust malformed-call handling
-- [ ] Approval UI in terminal
-- [ ] Cancellation, retry policy, turn and budget limits
-- [ ] Mock-provider integration tests
+## M1 — Reliable single-agent runtime ✅ (Stage 1 + 1.5)
+- [x] Agent loop with tool-call round trips
+- [x] Tool schema validation and robust malformed-call handling
+- [x] Approval UI in terminal (allow/session/deny)
+- [x] Cancellation, retry policy, turn and budget limits
+- [x] Mock-provider integration tests (61 tests)
+- [x] Interactive REPL with slash commands
+- [x] Live DeepSeek smoke test verified
+- [ ] Structured compaction (Stage 4)
+
+## M1.5 — Process-per-session ✅
+- [x] `run --session <id>`, `resume <id>`
+- [x] Session lockfile with stale detection
+- [x] Independent budgets/permissions/history per session
 
 ## M2 — Safe editing
 - [ ] Unified diff preview and patch application

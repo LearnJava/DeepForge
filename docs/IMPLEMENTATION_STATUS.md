@@ -1,14 +1,17 @@
 # DeepForge — Implementation Status
 
-Audit date: 2026-12-15. Branch: `dev/stabilization` (= `master` @ 8f32fc3).
+Audit date: 2026-12-15 (updated after Stage 1.5, commit pending).
+Branches: `master` = `dev/stabilization`.
 Legend: ✅ implemented · 🟡 partial · ❌ missing · ❓ untested in production
 
-## Verified state
+## Verified state (Stage 1.5)
 
-- `npm install` ✅ · `npm run typecheck` ✅ · `npm run build` ✅
-- `npm test` → 0 tests (no `tests/` directory yet)
-- Real DeepSeek smoke test: partially verified earlier (422 fixed; full tool-call
-  round-trip not yet re-verified end-to-end after reasoning_content fix)
+- `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
+- `npm test` → **61/61 passing** (tests/ via tsx --test)
+- **Live DeepSeek smoke test ✅** (2026-12-15, model `deepseek-flash`):
+  tool-call round-trip, multi-tool turns, `run_command`, resume of a live
+  session, provider-reported cache hits (77.4%) and reasoning tokens recorded.
+  No API keys in logs.
 
 ## Feature matrix vs SPECIFICATION.md / Master Plan
 
@@ -17,7 +20,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing · ❓ untested in produc
 |---|---|
 | OpenAI-compatible chat completions | ✅ |
 | Message serialization (tool_calls, tool_call_id) | ✅ |
-| reasoning_content round-trip | ✅ implemented, ❓ not verified against live API |
+| reasoning_content round-trip | ✅ verified live (thinking mode, no 400) |
 | Retry w/ exponential backoff (429/5xx/network) | ✅ (max 3, jitter) |
 | Timeout + AbortSignal + Ctrl+C | ✅ |
 | Malformed JSON / empty response / unexpected finish_reason | ✅ |
@@ -29,8 +32,8 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing · ❓ untested in produc
 |---|---|
 | Turn loop, tool dispatch, pairing assistant↔tool | ✅ |
 | maxTurns / maxToolCallsPerTurn | ✅ |
-| Loop detection (identical call × N) | 🟡 in-memory per run only — resets on resume (Stage 1.2) |
-| Budget check before request (tokens/requests) | 🟡 USD budget not wired to cost calc |
+| Loop detection (identical call × N, result-aware, persisted) | ✅ survives resume/restart (tested) |
+| Budget check before request (tokens/requests/USD via price schedule) | ✅ persisted totals; corrupt state fails safe |
 | Statuses: completed/failed/cancelled/budget_exceeded/max_turns_reached | ✅ |
 | Resume with dangling tool-call cleanup | ✅ |
 | Post-change git verification snapshot | 🟡 minimal (git status/diff --stat appended to answer) |
@@ -48,7 +51,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing · ❓ untested in produc
 | run_command (shell, timeout, output cap, risk classify) | ✅ |
 | JSON Schema arg validation | ✅ (subset validator) |
 | Path traversal / symlink escape protection | ✅ (realpath ancestor check) |
-| .env / secrets read guard | ❌ (read_file can read .env — needs deny rule) |
+| .env / secrets read guard | ✅ read_file/search_text refuse sensitive paths (tested) |
 
 ### Permissions (src/runtime/permissions.ts)
 | Feature | Status |
@@ -65,7 +68,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing · ❓ untested in produc
 | Corrupt-line tolerance | ✅ |
 | Session meta/state/usage events | ✅ |
 | export / show / list | ✅ |
-| Atomic snapshots, write lock, concurrent-write protection | ❌ (Stage 1.4/2.3) |
+| Atomic snapshots, write lock, concurrent-write protection | ✅ lockfile + stale-PID; snapshots atomic; corrupt runtime state → safe stop |
 | Migration framework | ❌ |
 
 ### Usage & cost (src/usage/)
@@ -83,7 +86,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing · ❓ untested in produc
 | run / resume / sessions / session show|export / usage / cost / doctor / init | ✅ |
 | Interactive REPL + slash commands | ✅ |
 | .deepforge/config.json precedence | ✅ |
-| Process-per-session lock | ❌ (Stage 2) |
+| Process-per-session lock | ✅ acquireSessionLock on run/resume (unit-tested; two-process race verified by lock semantics) |
 
 ### Context engine / memory / cache / quality / intelligence
 | Feature | Status |
@@ -99,13 +102,15 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing · ❓ untested in produc
 ### Tests
 | Feature | Status |
 |---|---|
-| tests/ directory | ❌ Stage 1.6 |
+| tests/ directory | ✅ 61 tests: provider, agent, loop, store, tools, permissions, budget (Stage 1.6 + 1.5 hardening) |
 
-## Known issues carried into Stage 1+
+## Known issues carried into Stage 2+
 
-1. Loop counter resets per `Agent.run()` — must persist per session (1.2).
-2. `read_file`/`search_text` can read `.env` — needs sensitive-file deny (security).
-3. `run_command` approval bypass risk: none found; classification is heuristic only.
-4. Session store: no inter-process lock (Stage 2.3), no atomic snapshot.
-5. `maxCostUsd` budget declared but not enforced against real cost (1.5).
-6. Old sessions lack `session` meta events → `sessions` shows `status=?` for legacy files (cosmetic).
+1. ~~Loop counter resets per `Agent.run()`~~ — fixed: persisted runtime state.
+2. ~~`read_file` can read `.env`~~ — fixed: sensitive-path deny.
+3. `run_command` risk classification is heuristic — unusual destructive commands may be missed (still gated by `execute`/`destructive` ask policies).
+4. Session lock is advisory (lockfile); a process ignoring it could still write — JSONL appends are atomic per line but interleaving is possible in theory.
+5. Price schedules: none shipped by default → cost shows "unavailable" until user supplies `DEEPFORGE_PRICE_SCHEDULE` JSON.
+6. Legacy sessions (pre-meta events) show `status=?` in `sessions` — cosmetic.
+7. Live smoke covered read/run_command/resume; write_file/apply_patch approval UX verified only via unit tests, not live.
+8. Compaction is a deterministic safety truncation, not the structured LLM compactor (Stage 4).

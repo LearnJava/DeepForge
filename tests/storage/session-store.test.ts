@@ -37,23 +37,28 @@ test("runtime state persists across store instances", async () => {
   await s1.saveRuntimeState("s3", state);
 
   const s2 = new SessionStore(ws); // simulate new process
-  const loaded = await s2.loadRuntimeState("s3");
+  const { state: loaded, status } = await s2.loadRuntimeState("s3");
+  assert.equal(status, "ok");
   assert.equal(loaded.repeatCalls["read_file:{}"]?.count, 2);
   assert.equal(loaded.totals.requests, 5);
 });
 
-test("loadRuntimeState returns empty state for missing/corrupt file", async () => {
+test("loadRuntimeState distinguishes missing vs corrupt", async () => {
   const ws = await tempWorkspace();
   const store = new SessionStore(ws);
-  const state = await store.loadRuntimeState("nope");
-  assert.equal(state.version, 1);
-  assert.deepEqual(state.repeatCalls, {});
+  const missing = await store.loadRuntimeState("nope");
+  assert.equal(missing.status, "missing");
+  assert.equal(missing.state.version, 1);
 
   const file = path.join(ws, ".deepforge", "sessions", "bad.state.json");
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, "{corrupt", "utf8");
-  const state2 = await store.loadRuntimeState("bad");
-  assert.equal(state2.version, 1);
+  const corrupt = await store.loadRuntimeState("bad");
+  assert.equal(corrupt.status, "corrupt");
+
+  // Schema-invalid but parseable JSON is also corrupt.
+  await fs.writeFile(path.join(ws, ".deepforge", "sessions", "bad2.state.json"), "{\"version\":99}", "utf8");
+  assert.equal((await store.loadRuntimeState("bad2")).status, "corrupt");
 });
 
 test("session id traversal is rejected", async () => {

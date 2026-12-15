@@ -74,7 +74,19 @@ export class Agent {
 
   async run(task: string | undefined, sessionId: string, resume = false, signal?: AbortSignal): Promise<AgentResult> {
     const messages = await this.initialMessages(task, sessionId, resume);
-    const state = await this.store.loadRuntimeState(sessionId);
+    const { state, status: stateStatus } = await this.store.loadRuntimeState(sessionId);
+    if (stateStatus === "corrupt") {
+      // Fail safe: continuing with reset totals would silently drop budget
+      // accounting and repeat-call history. Preserve the corrupt file as evidence.
+      await this.store.saveState(sessionId, "failed", "runtime state corrupt — manual inspection required");
+      return {
+        status: "failed",
+        answer: "Session runtime state (.state.json) is corrupt or incompatible. Refusing to continue: restarting with empty totals would bypass budget limits. Inspect .deepforge/sessions/ and repair or start a new session.",
+        sessionId,
+        turnsUsed: 0,
+        toolCallsUsed: 0
+      };
+    }
     const totals: Totals = {
       requests: state.totals.requests,
       promptTokens: state.totals.promptTokens,

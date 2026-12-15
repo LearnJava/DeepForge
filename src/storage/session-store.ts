@@ -181,15 +181,31 @@ export class SessionStore {
     await fs.rename(tmp, file);
   }
 
-  async loadRuntimeState(sessionId: string): Promise<RuntimeState> {
+  /**
+   * Loads runtime state. Distinguishes:
+   * - "ok": valid state loaded
+   * - "missing": no state file yet (fresh session) — safe to start empty
+   * - "corrupt": file exists but cannot be parsed — caller MUST NOT continue
+   *   with reset totals (budget/repeat state would be silently lost)
+   */
+  async loadRuntimeState(sessionId: string): Promise<{ state: RuntimeState; status: "ok" | "missing" | "corrupt" }> {
+    let raw: string;
     try {
-      const parsed = JSON.parse(await fs.readFile(this.stateFile(sessionId), "utf8")) as RuntimeState;
-      if (parsed.version !== 1 || typeof parsed.repeatCalls !== "object" || !parsed.totals) {
-        return emptyRuntimeState();
+      raw = await fs.readFile(this.stateFile(sessionId), "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        return { state: emptyRuntimeState(), status: "missing" };
       }
-      return parsed;
+      return { state: emptyRuntimeState(), status: "corrupt" };
+    }
+    try {
+      const parsed = JSON.parse(raw) as RuntimeState;
+      if (parsed.version !== 1 || typeof parsed.repeatCalls !== "object" || !parsed.totals) {
+        return { state: emptyRuntimeState(), status: "corrupt" };
+      }
+      return { state: parsed, status: "ok" };
     } catch {
-      return emptyRuntimeState();
+      return { state: emptyRuntimeState(), status: "corrupt" };
     }
   }
 

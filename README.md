@@ -2,70 +2,101 @@
 
 **DeepSeek-native, cost-aware coding harness** — самостоятельный CLI coding agent.
 
-DeepForge is designed around a small, auditable agent loop, explicit tool permissions,
-stable prompt prefixes, provider-aware usage accounting, and verifiable task completion.
+DeepForge owns the agent loop, tools, session lifecycle, permission model,
+usage/cost accounting, and task verification. One process = one session.
 
 ## Status
 
-`0.1.0-dev` — initial engineering scaffold. The architecture and interfaces are established;
-the MVP implementation is intentionally conservative and does not yet claim production readiness.
+`0.1.0-dev` — Stage 1 (reliable single-agent runtime) complete and verified
+against the live DeepSeek API. 61 automated tests pass. See
+`docs/IMPLEMENTATION_STATUS.md` for the honest feature matrix.
 
 ## Requirements
 
-- Node.js 20+
+- Node.js 20+ (developed on Node 26, Windows 11)
 - npm 10+
-- DeepSeek API key (or another OpenAI-compatible endpoint)
+- DeepSeek API key (`deepseek-flash` verified)
 - Git recommended
 
 ## Quick start
 
 ```bash
 npm install
-cp .env.example .env
-# Put your API key in .env
 npm run build
-node dist/cli.js --help
+node dist/cli.js init        # creates .env from .env.example
+# edit .env: DEEPSEEK_API_KEY=..., DEEPSEEK_MODEL=deepseek-flash
+node dist/cli.js doctor      # checks env, git, API reachability
 ```
 
-On PowerShell:
+## Usage
 
-```powershell
-Copy-Item .env.example .env
-```
-
-## Initial commands
+One-shot task (process-per-session):
 
 ```bash
-deepforge init
-deepforge doctor
-deepforge run "Inspect this repository and explain its architecture"
-deepforge run "Fix the failing test" --approve-tools
-deepforge cost
-deepforge sessions
+node dist/cli.js run "Inspect this repository and explain its architecture"
+node dist/cli.js run "Fix the failing test" --yes          # auto-approve tools
+node dist/cli.js run "continue work" --session <id>        # explicit session
+node dist/cli.js resume <session-id> [task...]
 ```
 
-The initial scaffold implements the CLI entry point, configuration, OpenAI-compatible
-provider adapter, session persistence, usage/cost accounting, and a constrained tool
-registry. The next development increments add robust streaming, patch-based editing,
-project indexing, test verification, and multi-agent orchestration.
+Interactive REPL with slash commands:
+
+```bash
+node dist/cli.js            # or: node dist/cli.js chat
+# deepforge> /help  /model  /permissions  /budget  /cost  /resume  /new  /yes  /exit
+# anything else = task for the agent
+```
+
+Sessions & cost:
+
+```bash
+node dist/cli.js sessions
+node dist/cli.js session show <id>
+node dist/cli.js session export <id>
+node dist/cli.js usage [session-id]
+node dist/cli.js cost [--session <id>] [--today]
+```
+
+## Tools
+
+`list_files` · `read_file` (line ranges) · `search_text` (regex, context) ·
+`git_status` · `git_diff` · `write_file` (preview + backup) ·
+`apply_patch` · `run_command` (risk-classified)
 
 ## Safety model
 
-- Read-only tools are available by default.
-- Shell commands and file writes require explicit approval.
-- The process does not automatically commit, push, delete, or overwrite user work.
-- Tool execution is bounded by timeout and workspace root.
-- Never put API keys into source control.
+- Central permission gate: categories `read / write / execute / destructive /
+  network`, policies `deny / ask / allow / session` per category and per tool.
+- Approval prompt offers allow-once / allow-for-session / deny.
+- Workspace boundary enforced with realpath — `../`, absolute paths and
+  symlink escapes are rejected; sensitive files (`.env`, keys, credentials)
+  are never read into model context.
+- Commands classified heuristically; destructive/network ops get stricter policy.
+- Session lock prevents two processes owning one session; state survives
+  Ctrl+C and crashes; corrupt runtime state fails safe instead of resetting
+  budget accounting.
+- Loop detection stops repeated identical calls (persisted per session).
 
-## Design principles
+## Configuration
 
-1. Quality before token savings.
-2. Measure actual usage; never estimate cache savings as fact.
-3. Preserve stable prompt prefixes.
-4. Keep tool schemas small and load capabilities only when needed.
-5. One writer per workspace in the MVP.
-6. Verify changes with tests and diffs before declaring success.
-7. Make every autonomous action observable and recoverable.
+Precedence: env vars > `.deepforge/config.json` > defaults.
+Secrets only in `.env` (gitignored). Key settings:
 
-See `docs/SPECIFICATION.md` for the full technical specification and `docs/ROADMAP.md`
-for implementation milestones.
+```
+DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, DEEPSEEK_MODEL
+DEEPFORGE_WORKSPACE, DEEPFORGE_MAX_TURNS
+DEEPFORGE_PERMISSION_{READ,WRITE,EXECUTE,DESTRUCTIVE,NETWORK}
+DEEPFORGE_BUDGET_USD, DEEPFORGE_BUDGET_TOKENS
+DEEPFORGE_PRICE_SCHEDULE   # JSON file with per-model USD prices
+```
+
+## Development
+
+```bash
+npm run dev        # tsx, no build needed
+npm run typecheck  # src + tests
+npm test           # 61 tests, no API key required
+```
+
+See `docs/SPECIFICATION.md`, `docs/ROADMAP.md`, `docs/DECISIONS.md`,
+`docs/IMPLEMENTATION_STATUS.md`.
