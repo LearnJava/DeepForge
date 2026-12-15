@@ -9,6 +9,12 @@ export interface ToolCall {
 export interface ChatMessage {
   role: Role;
   content: string | null;
+  /**
+   * DeepSeek thinking-mode chain-of-thought. Required to be sent back on every
+   * subsequent request when the request carries `tools` (API returns 400 otherwise).
+   * Only meaningful on assistant messages.
+   */
+  reasoning_content?: string;
   tool_call_id?: string;
   tool_calls?: ToolCall[];
   name?: string;
@@ -36,6 +42,8 @@ export interface CompletionRequest {
   tools?: ToolDefinition[];
   maxTokens?: number;
   temperature?: number;
+  /** Merged with the provider-internal timeout; aborts the HTTP request. */
+  signal?: AbortSignal;
 }
 
 export interface ToolDefinition {
@@ -47,10 +55,45 @@ export interface ToolDefinition {
   };
 }
 
+export type PermissionCategory = "read" | "write" | "execute" | "destructive" | "network";
+export type PermissionPolicy = "deny" | "ask" | "allow" | "session";
+
+export type AgentStatus =
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "budget_exceeded"
+  | "max_turns_reached"
+  | "awaiting_approval";
+
+export interface AgentResult {
+  status: AgentStatus;
+  answer: string;
+  sessionId: string;
+  turnsUsed: number;
+  toolCallsUsed: number;
+}
+
+export interface Budget {
+  maxCostUsd?: number;
+  maxTotalTokens?: number;
+  maxRequests?: number;
+}
+
+export type ApprovalAnswer = "allow" | "session" | "deny";
+
 export interface ToolContext {
   workspace: string;
-  approve: (description: string) => Promise<boolean>;
+  /**
+   * Called by the permission gate (runtime) when policy requires confirmation.
+   * Returns the user's choice; "session" grants this tool for the session.
+   */
+  approve: (description: string) => Promise<ApprovalAnswer>;
   maxOutputChars: number;
+  maxFileBytes?: number;
+  maxCommandSeconds?: number;
+  /** Aborted on Ctrl+C; tools that spawn processes should observe it. */
+  signal?: AbortSignal;
 }
 
 export interface ToolResult {
@@ -61,6 +104,13 @@ export interface ToolResult {
 
 export interface Tool {
   definition: ToolDefinition;
-  requiresApproval: boolean;
+  /** Default permission category; the runtime gate decides ask/allow/deny. */
+  category: PermissionCategory;
+  /** Per-invocation category override (e.g. run_command escalating to destructive). */
+  categoryFor?(args: unknown): PermissionCategory;
+  /** Short human description used in the approval prompt. */
+  summarize?(args: unknown): string;
+  /** Optional preview shown to the user before approval (diff, command line). */
+  preview?(args: unknown, context: ToolContext): Promise<string | undefined>;
   execute(args: unknown, context: ToolContext): Promise<ToolResult>;
 }
