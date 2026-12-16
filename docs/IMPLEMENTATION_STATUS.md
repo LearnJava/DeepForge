@@ -2,14 +2,14 @@
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
 **phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M, см. `benchmarks/reviews/stage-3/REPORT.md` и `docs/questions/S3-REVIEW.md`).
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **174 automated tests pass.**
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **178 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **174/174 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **178/178 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -34,6 +34,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 | `src/context/file-cache.ts` | ✅ | Session file read cache (3.7): content-hash hits, `file.cache_hit`, invalidation on write/patch, wired into `Agent` read_file dispatch |
 | `src/context/compaction.ts` | ✅ | Structured compaction (3.8): threshold/resume/manual triggers, TaskState extraction via Updater, L5 summary, fail-closed anchor validation, `context.compacted` with `dropped[]`; reconciliation vs last 20 messages + expanded anchors (3.10) |
 | `src/context/resume.ts` | ✅ | Resume/Recovery (3.9): TaskState+Evidence → ContextPack first user message, plan mismatch detection, unconfirmed side-effect injection, ruled-out file read guard |
+| `src/quality/diff-inspector.ts` | ✅ | Diff Inspector (4.1): unstaged+staged git diff, hunk parsing, in/out-of-scope сверка с changedFiles/планом, suspicious (500+ строк, forbidden paths), Evidence `diff` |
 | `src/tools/index.ts` + tools/* | ✅ | 9 tools incl. `update_task_state`, schema validation, path/symlink protection |
 | `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
 | `src/usage/*` | ✅ | usage normalization, price schedules, cost ledger |
@@ -42,13 +43,13 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Tests
 
-✅ **174 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **178 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget (7) + budget fail-closed (9:
 `tests/budget.test.ts`) + trace (6: `tests/trace.test.ts`) + task-state
 (10: `tests/task-state.test.ts`) + scanner (6: `tests/scanner.test.ts`) +
 repo-map (3: `tests/repo-map.test.ts`) + context-builder (8:
 `tests/context-builder.test.ts`) + file-cache (3: `tests/file-cache.test.ts`) +
-compaction (17: `tests/compaction.test.ts`) + resume (6: `tests/resume.test.ts`) + 6 real-process
+compaction (17: `tests/compaction.test.ts`) + resume (6: `tests/resume.test.ts`) + diff-inspector (4: `tests/diff-inspector.test.ts`) + 6 real-process
 integration tests
 (`tests/process/process.test.ts`) + 33 benchmark harness tests
 (`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
@@ -74,7 +75,7 @@ probes; report written to temp dir).
 | `src/context/compaction.ts` (Stage 3.8) | ✅ done: structured compaction, anchor validation fail-closed, `context.compacted` with `dropped[]` |
 | `src/context/resume.ts` (Stage 3.9) | ✅ done: TaskState+Evidence resume ContextPack, `resume.mismatch`, write-ahead `tool.intent`, unconfirmed side effects, ruled-out guard |
 | Compaction test matrix (Stage 3.10) | ✅ done: 10 synthetic anchor sessions, reconciliation, forced hook (`benchmarks/compaction-recall/`) |
-| `src/quality` (Stage 4) | ❌ not started |
+| `src/quality` (Stage 4) | 🟡 4.1 done (diff-inspector); 4.2–4.6 not started |
 | `src/progress` (Stage 5) | ❌ not started |
 | `src/intelligence`, LSP (Stage 6) | ❌ not started |
 | `src/memory`, project cache (Stage 7) | ❌ not started |
@@ -485,6 +486,42 @@ probes; report written to temp dir).
 
 #### Следующий шаг
 - 4.1 Diff Inspector (`feat/stage4-diff`).
+
+## Stage 4 progress
+
+### 4.1 Diff Inspector — done (2026-12-16)
+
+#### Что сделано
+- `src/quality/diff-inspector.ts`: `inspectDiff(workspace, options)` запускает
+  `git diff --no-color --no-ext-diff --unified=0` для unstaged и `--cached`
+  (staged), объединяет изменения по пути, парсит hunks
+  (`oldStart/oldLines/newStart/newLines/header/added/removed`), считает
+  insertions/deletions и формирует `DiffAnalysis` (`changedFiles`, `outOfScope`,
+  `suspicious`, `summary`).
+- Сверка с областью: если передан `changedFiles` (TaskState) или `plan`
+  (path-токены из описаний), файлы вне области помечаются `inScope:false` и
+  попадают в `outOfScope`; без scope-входа все файлы считаются in-scope.
+- Подозрительные изменения: forbidden paths (дефолт `[".git", ".env"]`,
+  severity high) и крупные правки ≥500 строк (severity medium, порог
+  настраивается).
+- `diffEvidence(analysis, at)` создаёт `Evidence` типа `diff`.
+
+#### Тестирование
+- `npm test` → 178/178 pass (новые `tests/diff-inspector.test.ts`: 4 теста —
+  `detects changed files`, `identifies out-of-scope`, `flags large changes`,
+  `parses hunks`; реальный git-репозиторий во временном каталоге).
+- `npm run typecheck` → зелёный; `npm run build` → зелёный.
+
+#### Live-прогон
+- Не выполнялся: не требуется для unit-приёмки 4.1; live-бенчмарк не
+  запускался, токены не расходовались.
+
+#### Открытые вопросы / блокеры
+- Нет. Модуль пока не подключён к `Agent.run()`: по плану 4.1 меняет только
+  `src/quality/diff-inspector.ts`, подключение — в 4.5 (Completion Verifier).
+
+#### Следующий шаг
+- 4.2 Test Discovery (`feat/stage4-test-discovery`).
 
 ## Known issues
 

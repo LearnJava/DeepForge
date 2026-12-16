@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 174 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 178 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -224,6 +224,18 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 174 tot
   resume двух процессов (lock остаётся на уровне сессии); автоматическое
   сопоставление свободного текста `nextAction` с планом сверх подстрочного
   совпадения.
+
+## tests/diff-inspector.test.ts (4 tests)
+- Тестируемые src-модули: `src/quality/diff-inspector.ts` (`inspectDiff`,
+  `diffEvidence`).
+- Защищённое поведение: детект unstaged и staged изменений с insertions/
+  deletions и summary; `outOfScope`/`inScope` при сверке с `changedFiles` и
+  path-токенами `plan`; флаги suspicious для правок ≥500 строк (medium) и
+  forbidden paths `.env` (high); парсинг `--unified=0` hunks (диапазоны,
+  added/removed, header); Evidence типа `diff` с детерминированным id.
+- Не защищено: untracked-файлы (не входят в `git diff` без `add`), бинарные
+  файлы без `+++`-строк с нестандартными путями, rename detection, вызов из
+  `Agent.run()` (подключение в 4.5).
 
 ## tests/process/process.test.ts (6 tests)
 - Тестируемые src-модули: `cli.ts`, `sdk.ts` (`spawnDeepforge`),
