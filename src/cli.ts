@@ -33,7 +33,8 @@ export const EXIT_CODES: Record<AgentStatus | "usage_error" | "lock_conflict", n
   budget_exceeded: 4,
   max_turns_reached: 5,
   awaiting_approval: 6,
-  not_completed: 7
+  not_completed: 7,
+  stalled: 8
 };
 
 function help(): void {
