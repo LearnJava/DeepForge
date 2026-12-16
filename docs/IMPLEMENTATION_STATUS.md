@@ -1,116 +1,69 @@
 # DeepForge — Implementation Status
 
-Audit date: 2026-12-15 (updated after Stage 1.5, commit pending).
-Branches: `master` = `dev/stabilization`.
-Legend: ✅ implemented · 🟡 partial · ❌ missing · ❓ untested in production
+Фактическое состояние: **Stage 2 (process-per-session) завершён**.
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **67 automated tests pass.**
+Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
+Legend: ✅ implemented · 🟡 partial · ❌ missing
 
-## Verified state (Stage 1.5)
+## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **61/61 passing** (tests/ via tsx --test)
-- **Live DeepSeek smoke test ✅** (2026-12-15, model `deepseek-flash`):
-  tool-call round-trip, multi-tool turns, `run_command`, resume of a live
-  session, provider-reported cache hits (77.4%) and reasoning tokens recorded.
-  No API keys in logs.
+- `npm test` → **67/67 passing** (node:test via `tsx --test tests/`)
+- Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
+- Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
+  crash→resume, stop→resume, JSONL event log, headless env mode)
 
-## Feature matrix vs SPECIFICATION.md / Master Plan
+## Module matrix
 
-### Provider (src/provider/deepseek.ts)
-| Feature | Status |
+| Module | Status | Notes |
+|---|---|---|
+| `src/cli.ts` | ✅ | run/resume/sessions/session show\|export/usage/cost/doctor/init + REPL; headless env mode; exit codes 0/1/2/3/4/5/130 |
+| `src/config.ts` | ✅ | zod env schema + `.deepforge/config.json`, file < env |
+| `src/runtime/agent.ts` | ✅ | agent loop, budgets, loop detection, history limit, onEvent hook |
+| `src/runtime/permissions.ts` | ✅ | categories + deny/ask/allow/session |
+| `src/runtime/session-lock.ts` | ✅ | PID liveness, ownership token, atomic stale recovery |
+| `src/runtime/event-log.ts` | ✅ | opt-in JSONL event log (`DEEPFORGE_EVENT_LOG`, v:1) |
+| `src/sdk.ts` | ✅ | `spawnDeepforge()` — process contract for supervisors |
+| `src/storage/session-store.ts` | ✅ | JSONL transcript, `.state.json`, usage, snapshots |
+| `src/tools/index.ts` + tools/* | ✅ | 8 tools, schema validation, path/symlink protection |
+| `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
+| `src/usage/*` | ✅ | usage normalization, price schedules, cost ledger |
+
+## Tests
+
+✅ **67 tests**: provider, agent, loop detection, hardening, permissions,
+session-store+lock, tools, usage/budget + 6 real-process integration tests
+(`tests/process/process.test.ts`).
+
+## Stage 3–7 (not started)
+
+| Area | Status |
 |---|---|
-| OpenAI-compatible chat completions | ✅ |
-| Message serialization (tool_calls, tool_call_id) | ✅ |
-| reasoning_content round-trip | ✅ verified live (thinking mode, no 400) |
-| Retry w/ exponential backoff (429/5xx/network) | ✅ (max 3, jitter) |
-| Timeout + AbortSignal + Ctrl+C | ✅ |
-| Malformed JSON / empty response / unexpected finish_reason | ✅ |
-| Raw usage preservation | ✅ |
-| Streaming | ❌ |
+| `src/observability`, `src/context`, `src/task` (Stage 3) | ❌ not started |
+| `src/quality` (Stage 4) | ❌ not started |
+| `src/progress` (Stage 5) | ❌ not started |
+| `src/intelligence`, LSP (Stage 6) | ❌ not started |
+| `src/memory`, project cache (Stage 7) | ❌ not started |
+| Benchmark harness (phase 0.3–0.5) | ❌ not started |
 
-### Agent runtime (src/runtime/agent.ts)
-| Feature | Status |
-|---|---|
-| Turn loop, tool dispatch, pairing assistant↔tool | ✅ |
-| maxTurns / maxToolCallsPerTurn | ✅ |
-| Loop detection (identical call × N, result-aware, persisted) | ✅ survives resume/restart (tested) |
-| Budget check before request (tokens/requests/USD via price schedule) | ✅ persisted totals; corrupt state fails safe |
-| Statuses: completed/failed/cancelled/budget_exceeded/max_turns_reached | ✅ |
-| Resume with dangling tool-call cleanup | ✅ |
-| Post-change git verification snapshot | 🟡 minimal (git status/diff --stat appended to answer) |
-| Compaction trigger | ❌ |
+## Known issues
 
-### Tools (src/tools/)
-| Tool | Status |
-|---|---|
-| list_files (recursive, depth, ignore) | ✅ |
-| read_file (offset/limit, binary guard, size cap) | ✅ |
-| search_text (regex, context lines, limits) | ✅ |
-| git_status / git_diff | ✅ |
-| write_file (preview, approval, backup) | ✅ |
-| apply_patch (old_text→new_text edits, replace_all) | ✅ |
-| run_command (shell, timeout, output cap, risk classify) | ✅ |
-| JSON Schema arg validation | ✅ (subset validator) |
-| Path traversal / symlink escape protection | ✅ (realpath ancestor check) |
-| .env / secrets read guard | ✅ read_file/search_text refuse sensitive paths (tested) |
-
-### Permissions (src/runtime/permissions.ts)
-| Feature | Status |
-|---|---|
-| Central gate, categories read/write/execute/destructive/network | ✅ |
-| Policies deny/ask/allow/session per category + per tool | ✅ |
-| Approval UX allow/session/deny | ✅ |
-| --yes / /yes auto-approve | ✅ |
-
-### Storage (src/storage/session-store.ts)
-| Feature | Status |
-|---|---|
-| JSONL append, versioned events | ✅ |
-| Corrupt-line tolerance | ✅ |
-| Session meta/state/usage events | ✅ |
-| export / show / list | ✅ |
-| Atomic snapshots, write lock, concurrent-write protection | ✅ lockfile + stale-PID; snapshots atomic; corrupt runtime state → safe stop |
-| Migration framework | ❌ |
-
-### Usage & cost (src/usage/)
-| Feature | Status |
-|---|---|
-| Usage normalization (prompt/completion/cached/reasoning) | ✅ |
-| Raw usage kept | ✅ |
-| Price schedules from JSON file | ✅ |
-| cost/usage CLI (all/--session/--today) | ✅ |
-| USD budget enforcement via real cost | 🟡 tokens/requests only |
-
-### CLI / REPL (src/cli.ts, src/repl.ts)
-| Feature | Status |
-|---|---|
-| run / resume / sessions / session show|export / usage / cost / doctor / init | ✅ |
-| Interactive REPL + slash commands | ✅ |
-| .deepforge/config.json precedence | ✅ |
-| Process-per-session lock | ✅ acquireSessionLock on run/resume (unit-tested; two-process race verified by lock semantics) |
-
-### Context engine / memory / cache / quality / intelligence
-| Feature | Status |
-|---|---|
-| src/context/* (scanner, repo map, budgeter, compactor) | ❌ Stage 3–4 |
-| src/memory/* | ❌ Stage 4 |
-| src/cache/* | ❌ Stage 5 |
-| src/quality/* (diff-inspector, test-runner, verifier) | ❌ Stage 7.1 |
-| src/tools/tool-intelligence.ts | ❌ Stage 6 |
-| LSP / project analyzers | ❌ Stage 6.5 |
-| Benchmark harness | ❌ Stage 7.3 |
-
-### Tests
-| Feature | Status |
-|---|---|
-| tests/ directory | ✅ 67 tests: provider, agent, loop, store, tools, permissions, budget + 6 real-process integration tests (Stage 2) |
-
-## Known issues carried into Stage 2+
-
-1. ~~Loop counter resets per `Agent.run()`~~ — fixed: persisted runtime state.
-2. ~~`read_file` can read `.env`~~ — fixed: sensitive-path deny.
-3. `run_command` risk classification is heuristic — unusual destructive commands may be missed (still gated by `execute`/`destructive` ask policies).
-4. Session lock is advisory (lockfile); a process ignoring it could still write — JSONL appends are atomic per line but interleaving is possible in theory. Stage 2: lock now has PID liveness, ownership token, atomic stale recovery; double-run rejected with exit 3.
-5. Price schedules: none shipped by default → cost shows "unavailable" until user supplies `DEEPFORGE_PRICE_SCHEDULE` JSON.
-6. Legacy sessions (pre-meta events) show `status=?` in `sessions` — cosmetic.
-7. Live smoke covered read/run_command/resume; write_file/apply_patch approval UX verified only via unit tests, not live.
-8. Compaction is a deterministic safety truncation, not the structured LLM compactor (Stage 4).
+1. `run_command` risk classification is heuristic — unusual destructive
+   commands may be missed (still gated by execute/destructive ask policies).
+2. Session lock is advisory (lockfile); a process ignoring it could still
+   write — JSONL appends are atomic per line but interleaving is possible.
+3. Price schedules: none shipped by default → cost shows "unavailable" until
+   user supplies `DEEPFORGE_PRICE_SCHEDULE` JSON.
+4. Legacy sessions (pre-meta events) show `status=?` in `sessions` — cosmetic.
+5. Live smoke covered read/run_command/resume; write_file/apply_patch
+   approval UX verified only via unit tests, not live.
+6. Compaction is a deterministic safety truncation, not structured
+   compaction (Stage 3.8).
+7. `enforceHistoryLimit` has a silent `chosen<0` branch without a marker.
+8. `mutatingToolUsed` is not persisted in RuntimeState (verification snapshot
+   may be skipped after resume).
+9. Missing provider `usage` is treated as `0` via `usage ?? 0` — token budget
+   can be under-counted (fail-open).
+10. `maxRequests` budget exists in `Budget` type but is not configurable via env.
+11. USD budget without a price schedule is an illusion of protection — cost
+    is "unavailable", only token/request limits actually protect.
