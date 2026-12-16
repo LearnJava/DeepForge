@@ -21,6 +21,7 @@ const schema = z.object({
   DEEPFORGE_MAX_COMMAND_SECONDS: z.coerce.number().int().positive().default(120),
   DEEPFORGE_LOOP_REPEAT_LIMIT: z.coerce.number().int().positive().default(3),
   DEEPFORGE_MAX_HISTORY_CHARS: z.coerce.number().int().positive().default(400_000),
+  DEEPFORGE_TRACE_ENABLED: z.string().default("true"),
   DEEPFORGE_BUDGET_USD: z.coerce.number().positive().optional(),
   DEEPFORGE_BUDGET_TOKENS: z.coerce.number().int().positive().optional(),
   DEEPFORGE_PERMISSION_READ: policySchema.default("allow"),
@@ -48,6 +49,7 @@ export interface AppConfig {
   budget: Budget;
   permissions: PermissionConfig;
   priceSchedulePath: string;
+  trace: { enabled: boolean };
 }
 
 function parsePolicyEnv(env: Record<string, string | undefined>): PermissionConfig {
@@ -107,6 +109,9 @@ export function loadConfig(cwd = process.cwd()): AppConfig {
     permissions: parsePolicyEnv(env as unknown as Record<string, string | undefined>),
     priceSchedulePath: env.DEEPFORGE_PRICE_SCHEDULE
       ? path.resolve(cwd, env.DEEPFORGE_PRICE_SCHEDULE)
-      : ""
+      : "",
+    trace: {
+      enabled: !/^(false|0|off|no)$/i.test(env.DEEPFORGE_TRACE_ENABLED.trim())
+    }
   };
 }

@@ -56,6 +56,7 @@ Environment:
   DEEPFORGE_WORKSPACE, DEEPFORGE_MAX_TURNS
   DEEPFORGE_PERMISSION_{READ,WRITE,EXECUTE,DESTRUCTIVE,NETWORK}=deny|ask|allow|session
   DEEPFORGE_BUDGET_USD, DEEPFORGE_BUDGET_TOKENS
+  DEEPFORGE_TRACE_ENABLED (default true)
   Headless/process mode (see docs/PROCESS_CONTROL.md):
   DEEPFORGE_TASK, DEEPFORGE_SESSION_ID, DEEPFORGE_COMMAND=run|resume,
   DEEPFORGE_YES=1, DEEPFORGE_EVENT_LOG=<path-to-jsonl>
@@ -127,6 +128,7 @@ function createAgent(
     workspace: config.workspace,
     budget: config.budget,
     permissions: gate,
+    traceEnabled: config.trace.enabled,
     ...(costEstimator ? { costEstimator } : {}),
     ...(overrides.eventLog ? {
       onEvent: (event: { type: string; data?: Record<string, unknown> }) => {

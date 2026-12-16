@@ -2,14 +2,14 @@
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
 **phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage Review ещё не запускался — Stage 3 не реализован).
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **106 automated tests pass.**
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **112 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **106/106 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **112/112 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -24,6 +24,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 | `src/runtime/permissions.ts` | ✅ | categories + deny/ask/allow/session |
 | `src/runtime/session-lock.ts` | ✅ | PID liveness, ownership token, atomic stale recovery |
 | `src/runtime/event-log.ts` | ✅ | opt-in JSONL event log (`DEEPFORGE_EVENT_LOG`, v:1) |
+| `src/observability/*` + `scripts/trace-view.ts` | ✅ | JSONL trace (`<id>.trace.jsonl`, `DEEPFORGE_TRACE_ENABLED` default true): `tool.called`, `context.compacted`, `loop.detected`; `trace-view` CLI reconstructs context decisions |
 | `src/sdk.ts` | ✅ | `spawnDeepforge()` — process contract for supervisors |
 | `src/storage/session-store.ts` | ✅ | JSONL transcript, `.state.json`, usage, snapshots |
 | `src/tools/index.ts` + tools/* | ✅ | 8 tools, schema validation, path/symlink protection |
@@ -34,8 +35,8 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Tests
 
-✅ **106 tests**: provider, agent, loop detection, hardening, permissions,
-session-store+lock, tools, usage/budget + 6 real-process integration tests
+✅ **112 tests**: provider, agent, loop detection, hardening, permissions,
+session-store+lock, tools, usage/budget, trace (6: `tests/trace.test.ts`) + 6 real-process integration tests
 (`tests/process/process.test.ts`) + 33 benchmark harness tests
 (`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
 calibration/isolation/probe/reReadRatio (9) + clone-URL resolve (7) +
@@ -51,7 +52,8 @@ probes; report written to temp dir).
 
 | Area | Status |
 |---|---|
-| `src/observability`, `src/context`, `src/task` (Stage 3) | ❌ not started |
+| `src/observability/*` (Stage 3.1) | ✅ done: trace writer + `trace-view` |
+| `src/context`, `src/task` (Stage 3) | ❌ not started |
 | `src/quality` (Stage 4) | ❌ not started |
 | `src/progress` (Stage 5) | ❌ not started |
 | `src/intelligence`, LSP (Stage 6) | ❌ not started |
@@ -59,6 +61,30 @@ probes; report written to temp dir).
 | Benchmark harness (phase 0.3) | ✅ harness done |
 | Benchmark baseline (phase 0.4) | 🟡 partial-final (2026-12-16): 18 прогонов (9×2) и `REPORT.md` есть, цифры сверены с `report.json`; blocked/не снято — `run-2/*.bench-events.jsonl` не сохранены (known issue #13), повтор запрещён бюджетом ≈9.7M/10M (см. `REPORT.md`, `docs/questions/0.4.md` Addendum 5–6) |
 | Benchmark acceptance run engine (phase 0.5, `scripts/acceptance.ts`) | ✅ engine implemented (`src/benchmark/acceptance.ts` + CLI; `npm run acceptance -- --stage N`); live Stage Review not run yet — Stage 3 not implemented, no candidate results/traces |
+
+## Stage 3 progress
+
+### 3.1 Observability — done (2026-12-16)
+
+#### Что сделано
+- `src/observability/events.ts`: `TraceEventType` (Приложение C, все 18 типов) и `TraceEvent { ts, sessionId, type, payload }`.
+- `src/observability/trace.ts`: `TraceWriter` (JSONL append в `.deepforge/sessions/<id>.trace.jsonl`), `readTrace` (пропуск corrupt-строк), `reconstructContextDecisions` / `formatTraceView`.
+- `SessionStore.sessionPath(sessionId, extension)` — доступ к путям плоского layout (обратно совместимо, валидация id сохранена).
+- `Agent`: при `traceEnabled` (из `config.trace.enabled`, env `DEEPFORGE_TRACE_ENABLED`, дефолт `true`) пишет `tool.called` на каждый tool call, `loop.detected` при срабатывании loop-guard, `context.compacted` при срабатывании `enforceHistoryLimit` (с `dropped[]`, `messagesBefore/After`, `kept`). `onEvent` и transcript JSONL не изменены, event-log не дублируется.
+- `scripts/trace-view.ts`: чтение трейса по session id или пути файла, реконструкция решений контекста (`--workspace`, `--json`).
+
+#### Тестирование
+- `npm test` → 112/112 pass (новые `tests/trace.test.ts`: 6 тестов, включая 4 обязательных имени).
+- `npm run typecheck` → зелёный; `npm run build` → зелёный.
+
+#### Live-прогон
+- Не выполнялся: live-бенчмарк требует API-ключ и бюджетных ограничений; L2-приёмка закрыта unit/integration-тестами (по трейсу прогона видны `tool.called` и `context.compacted` с `dropped[]`/`kept`).
+
+#### Открытые вопросы / блокеры
+- Нет.
+
+#### Следующий шаг
+- 3.2 Финансовый контроль fail-closed (`fix/budget-fail-closed`).
 
 ## Known issues
 

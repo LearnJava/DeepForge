@@ -18,6 +18,7 @@ import type {
 import { SessionStore, type RuntimeState } from "../storage/session-store.js";
 import { PermissionGate } from "./permissions.js";
 import { validateArgs, ArgumentError } from "../tools/schema.js";
+import { TraceWriter } from "../observability/trace.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -54,6 +55,8 @@ export interface AgentOptions {
   costEstimator?: (usage: Usage, model: string) => number | undefined;
   /** Optional observability hook (event log, metrics). Never blocks the loop. */
   onEvent?: (event: AgentEvent) => void;
+  /** Write `.deepforge/sessions/<id>.trace.jsonl` (config.trace.enabled). */
+  traceEnabled?: boolean;
   /** Called when a tool needs user confirmation. */
   askUser: (toolName: string, category: PermissionCategory, description: string, preview?: string) => Promise<ApprovalAnswer>;
 }
@@ -77,6 +80,9 @@ export class Agent {
 
   async run(task: string | undefined, sessionId: string, resume = false, signal?: AbortSignal): Promise<AgentResult> {
     const messages = await this.initialMessages(task, sessionId, resume);
+    const trace = this.options.traceEnabled
+      ? new TraceWriter(this.store.sessionPath(sessionId, "trace.jsonl"), sessionId)
+      : undefined;
     const { state, status: stateStatus } = await this.store.loadRuntimeState(sessionId);
     if (stateStatus === "corrupt") {
       // Fail safe: continuing with reset totals would silently drop budget
@@ -131,6 +137,17 @@ export class Agent {
         await this.store.append(sessionId, {
           type: "state", at: new Date().toISOString(),
           data: { status: "compacted", detail: `history reduced to ${bounded.messages.length} messages` }
+        });
+        await trace?.append("context.compacted", {
+          reason: "history_limit",
+          messagesBefore: bounded.messagesBefore,
+          messagesAfter: bounded.messages.length,
+          kept: { messages: bounded.messages.length },
+          dropped: bounded.dropped.map(m => ({
+            role: m.role,
+            chars: (m.content ?? "").length,
+            ...(m.tool_calls?.length ? { toolCalls: m.tool_calls.map(c => c.name) } : {})
+          }))
         });
         messages.length = 0;
         messages.push(...bounded.messages);
@@ -189,8 +206,17 @@ export class Agent {
           ? await this.respondTool(sessionId, messages, call, `Tool call limit per turn exceeded (${this.options.maxToolCallsPerTurn}).`)
           : await this.dispatchTool(sessionId, messages, toolContext, call, state, () => { mutatingToolUsed = true; });
         if (toolMessage === "loop") {
+          await trace?.append("loop.detected", { turn, name: call.name, callId: call.id });
           return finish("failed", loopMessage(call), turn + 1);
         }
+        await trace?.append("tool.called", {
+          turn,
+          callId: call.id,
+          name: call.name,
+          argsChars: call.arguments.length,
+          resultChars: (toolMessage.content ?? "").length,
+          overflow: isOverflow
+        });
         this.options.onEvent?.({
           type: "tool_result",
           data: { turn, name: call.name, preview: (toolMessage.content ?? "").slice(0, 160) }
@@ -377,10 +403,10 @@ export class Agent {
    * complete turns (assistant+tool groups are never split). Deterministic
    * safety net; the structured compactor arrives with the context engine.
    */
-  private enforceHistoryLimit(messages: ChatMessage[]): { messages: ChatMessage[]; compacted: boolean } {
+  private enforceHistoryLimit(messages: ChatMessage[]): { messages: ChatMessage[]; compacted: boolean; messagesBefore: number; dropped: ChatMessage[] } {
     const limit = this.options.maxHistoryChars || DEFAULT_MAX_HISTORY_CHARS;
     const size = () => JSON.stringify(messages).length;
-    if (size() <= limit) return { messages, compacted: false };
+    if (size() <= limit) return { messages, compacted: false, messagesBefore: messages.length, dropped: [] };
 
     const head = messages.slice(0, 2); // system + first user task
     const rest = messages.slice(2);
@@ -399,14 +425,15 @@ export class Agent {
       // Even the smallest valid suffix is too big — keep only head + last message.
       const last = rest[rest.length - 1];
       const candidate = last ? [...head, last] : head;
-      return { messages: candidate, compacted: true };
+      const dropped = last ? rest.slice(0, -1) : rest;
+      return { messages: candidate, compacted: true, messagesBefore: messages.length, dropped };
     }
     const omitted = chosen;
     const summary: ChatMessage = {
       role: "user",
       content: `[context compaction] ${omitted} earlier message(s) were omitted to fit the context budget. Key state: see session transcript on disk.`
     };
-    return { messages: [...head, summary, ...rest.slice(chosen)], compacted: true };
+    return { messages: [...head, summary, ...rest.slice(chosen)], compacted: true, messagesBefore: messages.length, dropped: rest.slice(0, chosen) };
   }
 
   /** Post-completion evidence: capture git state if the workspace is a repo. */
