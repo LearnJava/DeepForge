@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 137 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 140 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -139,9 +139,20 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 137 tot
   (`Cargo.toml` + member манифесты, `.rs`→rust, `isTest`); инкрементальность:
   стабильный hash неизменённых, новый hash изменённых, переиспользование
   cache по size+mtimeMs.
-- Не защищено: интеграция сканера в `Agent.run()`/Repository Map (3.5+);
+- Не защищено: интеграция сканера в `Agent.run()` (3.6+);
   сложные gitignore-паттерны (negation внутри ignored-каталога, escaped
   пробелы); симлинки; параллельная модификация во время обхода.
+
+## tests/repo-map.test.ts (3 tests)
+- Тестируемые src-модули: `src/context/repo-map.ts` (`buildRepoMap`,
+  `workspaceInputHash`).
+- Защищённое поведение: карта содержит entry point, манифесты и статистику
+  языков; оценка токенов (`chars/4`) не превышает лимит (2000 и tighter),
+  хвост отбрасывается с маркером `...[truncated]`; сессионный кэш отдаёт
+  `cached: true` при том же hash и инвалидируется при изменении файлов
+  сканера.
+- Не защищено: интеграция в контекст `Agent.run()` (3.6); эвристики entry
+  points для нестандартных языков; очень длинные имена файлов/строки.
 
 ## tests/process/process.test.ts (6 tests)
 - Тестируемые src-модули: `cli.ts`, `sdk.ts` (`spawnDeepforge`),
