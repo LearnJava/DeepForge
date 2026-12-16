@@ -89,6 +89,7 @@ export function makeAgent(opts: {
     maxRevisitCount?: number;
   };
   memory?: { enabled: boolean };
+  cache?: { enabled: boolean; ttlMs?: number };
 }) {
   const store = opts.store ?? new SessionStore(opts.workspace);
   const agent = new Agent(opts.provider as never, store, opts.tools ?? [fakeTool("echo")], {
@@ -108,6 +109,7 @@ export function makeAgent(opts: {
     ...(opts.quality ? { quality: opts.quality } : {}),
     ...(opts.progress ? { progress: opts.progress } : {}),
     ...(opts.memory ? { memory: opts.memory } : {}),
+    ...(opts.cache ? { cache: opts.cache } : {}),
     permissions: new PermissionGate({
       policies: {
         read: "allow", write: "allow", execute: "allow", destructive: "allow", network: "allow",

@@ -27,8 +27,8 @@ import { TraceWriter } from "../observability/trace.js";
 import { FileCache, hashContent } from "../context/file-cache.js";
 import { TaskStore } from "../task/store.js";
 import { TaskStateUpdater } from "../task/updater.js";
-import { scanWorkspace } from "../context/scanner.js";
-import { buildRepoMap, type RepoMapCache } from "../context/repo-map.js";
+import { scanWorkspace, type ScanCache } from "../context/scanner.js";
+import { buildRepoMap, workspaceInputHash, type RepoMapCache } from "../context/repo-map.js";
 import {
   buildContextPack,
   contextPackLayerSizes,
@@ -70,6 +70,7 @@ import { createSymbolIndex, type SymbolIndex } from "../intelligence/symbols.js"
 import { createToolSelector, type ToolSelector } from "../intelligence/tool-selector.js";
 import { formatMemoryBlock, ProjectMemory } from "../memory/project.js";
 import { ErrorMemory } from "../memory/error.js";
+import { isCacheableTool, MultiLevelCache, type CacheStats } from "../memory/cache.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -129,6 +130,8 @@ export interface AgentOptions {
   progress?: ProgressConfig & Partial<LoopDetectionConfig>;
   /** Project/Error Memory (Stage 7.1); config.memory. */
   memory?: { enabled: boolean };
+  /** Multi-level project cache (Stage 7.2); config.cache. */
+  cache?: { enabled: boolean; ttlMs?: number };
   /** Called when a tool needs user confirmation. */
   askUser: (toolName: string, category: PermissionCategory, description: string, preview?: string) => Promise<ApprovalAnswer>;
 }
@@ -157,6 +160,9 @@ export class Agent {
   });
   private symbolIndexLoaded = false;
   private symbolIndexLoading?: Promise<void>;
+  private readonly projectCache: MultiLevelCache | undefined;
+  private readonly cacheScan: ScanCache = new Map();
+  private cacheWorkspaceVersion = 0;
 
   constructor(
     private readonly provider: ProviderLike,
@@ -164,6 +170,9 @@ export class Agent {
     private readonly tools: Tool[],
     private readonly options: AgentOptions
   ) {
+    this.projectCache = options.cache?.enabled
+      ? new MultiLevelCache(options.cache.ttlMs !== undefined ? { ttlMs: options.cache.ttlMs } : {})
+      : undefined;
     this.budgetReport = this.buildBudgetReport({
       requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, toolCalls: 0,
       costUsd: options.costEstimator ? 0 : null,
@@ -176,6 +185,28 @@ export class Agent {
   /** Current budget snapshot for this session; unknown cost is null, never 0. */
   getBudgetReport(): BudgetReport {
     return { ...this.budgetReport, warnings: [...this.budgetReport.warnings] };
+  }
+
+  /** Cache hit/miss/set counters, or undefined when the project cache is disabled. */
+  getCacheStats(): CacheStats | undefined {
+    return this.projectCache?.stats();
+  }
+
+  /** Workspace fingerprint for invalidation of read-only tool results. */
+  private async cacheWorkspaceHash(): Promise<string> {
+    try {
+      const info = await scanWorkspace(this.options.workspace, { cache: this.cacheScan });
+      // Session artifacts under .deepforge change on every turn and must not
+      // invalidate read-only tool results.
+      const workspaceInfo = {
+        ...info,
+        files: info.files.filter(file => !file.path.startsWith(".deepforge/")),
+        manifests: info.manifests.filter(manifest => !manifest.startsWith(".deepforge/"))
+      };
+      return workspaceInputHash(workspaceInfo);
+    } catch {
+      return `v${this.cacheWorkspaceVersion}`;
+    }
   }
 
   async run(task: string | undefined, sessionId: string, resume = false, signal?: AbortSignal): Promise<AgentResult> {
@@ -249,7 +280,7 @@ export class Agent {
       : undefined;
     let verificationAttempts = 0;
     if (contextConfig.enabled) {
-      const pack = await this.buildContext(task, taskStateUpdater, contextConfig);
+      const pack = await this.buildContext(task, taskStateUpdater, contextConfig, trace);
       this.applyContextToMessages(messages, pack);
       await trace?.append("context.built", {
         layers: contextPackLayerSizes(pack),
@@ -919,37 +950,82 @@ export class Agent {
       await persistState();
     }
 
-    // Session read cache: only full read_file calls, identified by content hash.
+    // Content hash of the read target: project cache lookups are hash-first,
+    // so an edited file always misses even before TTL expiry.
+    let readPath: string | undefined;
+    let readHash: string | undefined;
+    if (call.name === "read_file" && args && typeof args === "object") {
+      const input = args as { path?: unknown };
+      if (typeof input.path === "string" && !isSensitivePath(input.path)) {
+        try {
+          await resolveInside(context.workspace, input.path);
+          const target = path.resolve(context.workspace, input.path);
+          const stat = await fs.stat(target);
+          const maxBytes = context.maxFileBytes ?? 200_000;
+          if (stat.isFile() && stat.size <= maxBytes) {
+            const raw = await fs.readFile(target);
+            if (!raw.includes(0)) {
+              readPath = target;
+              readHash = hashContent(raw);
+            }
+          }
+        } catch { /* missing/unreadable: let the tool report it */ }
+      }
+    }
+
+    // Stage 7.2 project cache: file content, read-only tool results, context pack.
+    let projectCacheLevel: "file" | "tool" | undefined;
+    let projectCacheKey: string | undefined;
+    let projectCacheHash: string | undefined;
+    if (this.projectCache && isCacheableTool(effectiveCategory, call.name)) {
+      if (call.name === "read_file") {
+        if (readPath && readHash) {
+          projectCacheLevel = "file";
+          projectCacheKey = `${readPath}|${stableStringify(args)}`;
+          projectCacheHash = readHash;
+        }
+      } else {
+        projectCacheLevel = "tool";
+        projectCacheKey = `${call.name}|${stableStringify(args)}`;
+        projectCacheHash = await this.cacheWorkspaceHash();
+      }
+      if (projectCacheLevel && projectCacheKey && projectCacheHash) {
+        const hit = this.projectCache.get<string>(projectCacheLevel, projectCacheKey, projectCacheHash);
+        if (hit !== undefined) {
+          await trace?.append("cache.hit", {
+            level: projectCacheLevel,
+            tool: call.name,
+            ...(call.name === "read_file" ? { path: (args as { path: string }).path } : {}),
+            hash: projectCacheHash
+          });
+          content = truncateToolOutput(hit, this.options.maxToolOutputChars);
+          this.recordRepeat(state, key, content);
+          return this.respondTool(sessionId, messages, call, content);
+        }
+      }
+    }
+
+    // Session read cache (3.7): only full read_file calls, identified by content hash.
     const cacheRequest = cacheableReadArg(call.name, args);
     let cachePath: string | undefined;
     let cacheHash: string | undefined;
-    if (cacheRequest !== undefined) {
-      try {
-        await resolveInside(context.workspace, cacheRequest);
-        cachePath = path.resolve(context.workspace, cacheRequest);
-        const stat = await fs.stat(cachePath);
-        const maxBytes = context.maxFileBytes ?? 200_000;
-        if (stat.isFile() && stat.size <= maxBytes) {
-          const raw = await fs.readFile(cachePath);
-          if (!raw.includes(0)) {
-            cacheHash = hashContent(raw);
-            const cached = this.fileCache.get(cachePath, cacheHash);
-            if (cached && !this.toolSelector.shouldReread(cachePath, cacheHash)) {
-              await trace?.append("file.cache_hit", {
-                path: (args as { path: string }).path,
-                hash: cached.hash,
-                summary: cached.summary,
-                progress: false,
-                blocked: true,
-                decision: "shouldReread"
-              });
-              content = truncateToolOutput(cached.content, this.options.maxToolOutputChars);
-              this.recordRepeat(state, key, content);
-              return this.respondTool(sessionId, messages, call, content);
-            }
-          }
-        }
-      } catch { /* missing/unreadable: let the tool report it */ }
+    if (cacheRequest !== undefined && readPath && readHash) {
+      cachePath = readPath;
+      cacheHash = readHash;
+      const cached = this.fileCache.get(cachePath, cacheHash);
+      if (cached && !this.toolSelector.shouldReread(cachePath, cacheHash)) {
+        await trace?.append("file.cache_hit", {
+          path: (args as { path: string }).path,
+          hash: cached.hash,
+          summary: cached.summary,
+          progress: false,
+          blocked: true,
+          decision: "shouldReread"
+        });
+        content = truncateToolOutput(cached.content, this.options.maxToolOutputChars);
+        this.recordRepeat(state, key, content);
+        return this.respondTool(sessionId, messages, call, content);
+      }
     }
 
     let toolResult;
@@ -967,7 +1043,19 @@ export class Agent {
       this.fileCache.set(cachePath, toolResult.output, `${input.path}: ${toolResult.output.split("\n").length} line(s)`, cacheHash);
     }
     if (toolResult.ok) {
-      for (const written of writtenPaths(call.name, args, context.workspace)) this.fileCache.invalidate(written);
+      const written = writtenPaths(call.name, args, context.workspace);
+      for (const writtenPath of written) this.fileCache.invalidate(writtenPath);
+      if (this.projectCache) {
+        if (projectCacheLevel && projectCacheKey && projectCacheHash) {
+          this.projectCache.set(projectCacheLevel, projectCacheKey, toolResult.output, projectCacheHash);
+        }
+        // Writes/commands/network results are never cached and invalidate stale read results.
+        if (written.length > 0 || effectiveCategory !== "read") {
+          this.projectCache.invalidate("file");
+          this.projectCache.invalidate("tool");
+          this.cacheWorkspaceVersion += 1;
+        }
+      }
     }
     await this.autoFillTaskState(call.name, args, toolResult, taskStateUpdater, context.workspace, trace);
     let knownFix = "";
@@ -1109,16 +1197,10 @@ export class Agent {
   private async buildContext(
     task: string | undefined,
     updater: TaskStateUpdater,
-    config: { maxTokens: number; layerBudgets: LayerBudgets }
+    config: { maxTokens: number; layerBudgets: LayerBudgets },
+    trace?: TraceWriter
   ): Promise<ContextPack> {
     const state = updater.getState();
-    let repoMap = "";
-    try {
-      const info = await scanWorkspace(this.options.workspace);
-      repoMap = buildRepoMap(info, { cache: this.repoMapCache }).text;
-    } catch {
-      // Context building must never break the agent run.
-    }
     const files: string[] = [];
     for (const file of state.inspectedFiles) {
       files.push(`- ${file.path} (${file.relevance})${file.finding ? `: ${file.finding}` : ""}`);
@@ -1126,7 +1208,32 @@ export class Agent {
     for (const file of state.changedFiles) {
       files.push(`- ${file.path} (changed: ${file.reason})`);
     }
-    return buildContextPack({
+    let repoMap = "";
+    let repoHash = "no-scan";
+    try {
+      const info = await scanWorkspace(this.options.workspace);
+      const map = buildRepoMap(info, { cache: this.repoMapCache });
+      repoMap = map.text;
+      repoHash = map.hash;
+    } catch {
+      // Context building must never break the agent run.
+    }
+    const contextKey = [
+      task ?? "",
+      repoHash,
+      config.maxTokens,
+      JSON.stringify(config.layerBudgets),
+      JSON.stringify(state),
+      files.join("\n")
+    ].join("|");
+    if (this.projectCache) {
+      const cached = this.projectCache.get<ContextPack>("context", contextKey, repoHash);
+      if (cached) {
+        await trace?.append("cache.hit", { level: "context", hash: repoHash });
+        return cached;
+      }
+    }
+    const pack = buildContextPack({
       goal: state.goal || task || "",
       criteria: state.acceptanceCriteria,
       constraints: state.constraints,
@@ -1140,6 +1247,8 @@ export class Agent {
       maxTokens: config.maxTokens,
       layerBudgets: config.layerBudgets
     });
+    this.projectCache?.set("context", contextKey, pack, repoHash);
+    return pack;
   }
 
   private applyContextToMessages(messages: ChatMessage[], pack: ContextPack): void {
