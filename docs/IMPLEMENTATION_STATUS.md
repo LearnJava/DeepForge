@@ -53,7 +53,7 @@ isolation, kill boundary (9).
 | `src/intelligence`, LSP (Stage 6) | ❌ not started |
 | `src/memory`, project cache (Stage 7) | ❌ not started |
 | Benchmark harness (phase 0.3) | ✅ harness done |
-| Benchmark baseline (phase 0.4) | 🟡 partial: 18 прогонов (9×2) и `REPORT.md` есть; blocked — `run-2/*.bench-events.jsonl` не сохранены (см. `REPORT.md`, `docs/questions/0.4.md` Addendum 5) |
+| Benchmark baseline (phase 0.4) | 🟡 partial-final (2026-12-16): 18 прогонов (9×2) и `REPORT.md` есть, цифры сверены с `report.json`; blocked/не снято — `run-2/*.bench-events.jsonl` не сохранены (known issue #13), повтор запрещён бюджетом ≈9.7M/10M (см. `REPORT.md`, `docs/questions/0.4.md` Addendum 5–6) |
 | Benchmark acceptance run (phase 0.5, `scripts/acceptance.ts`) | ❌ not started |
 
 ## Known issues
@@ -80,6 +80,10 @@ isolation, kill boundary (9).
 12. Benchmark runner sets a fallback `DEEPFORGE_BUDGET_TOKENS=999999999`
     neutralizer when a task JSON lacks `maxTokens`; cleanup together with
     the `BUDGET_REQUESTS` channel in stage 3.2.
+13. `scripts/benchmark.ts` does not persist `*.bench-events.jsonl` per run
+    (only patches and hard-task transcripts), so raw event-logs are lost once
+    the temp workspace is deleted (`run-2` baseline artifacts). Fix in a
+    separate task; regenerating requires a re-run.
 
 Fixed during 0.3.1/0.4-prep (not known issues): clone-URL host duplication
 (`resolveCloneUrl()`), child cwd vs tsx-entry (`cwd: repoRoot`), vacuous

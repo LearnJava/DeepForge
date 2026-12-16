@@ -160,6 +160,19 @@ line 12`) — до 0.3.2 харнесс их не сохранял в result JSO
   (ADR-008); правило tokens-only соблюдено.
 - `hard-lumen-01` guard не информативен для regression (pre-existing red).
 
+## Финализация 0.4 — partial-final (2026-12-16)
+
+- Блокер перепроверен: `run-2/*.bench-events.jsonl` отсутствуют в
+  репозитории, в `benchmarks/results/` (включая `archive-run1`) и в `%TEMP%`
+  (остались только каталоги harness-тестов); восстановить их нечем.
+- Цифры этого отчёта сверены с `run-1/report.json` и `run-2/report.json` —
+  совпадают по всем 9 задачам и суммам. Бюджет ≈9.7M из 10M: повтор run-2
+  (≈3.1M) запрещён без отдельного решения владельца, поэтому 0.4 закрыт как
+  partial-final; метрики не выдумывались.
+- Дефект харнесса (bench-events не сохраняются) — known issue #13 в
+  `docs/IMPLEMENTATION_STATUS.md`; детали в `docs/questions/0.4.md`
+  (Addendum 5–6).
+
 ## Проверки
 
 - Secret-scan `benchmarks/baselines/` по ключу и `sk-[A-Za-z0-9]{20,}` — чисто.
