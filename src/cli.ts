@@ -135,6 +135,7 @@ function createAgent(
     context: config.context,
     quality: config.quality,
     progress: config.progress,
+    memory: config.memory,
     ...(costEstimator ? { costEstimator } : {}),
     ...(overrides.eventLog ? {
       onEvent: (event: { type: string; data?: Record<string, unknown> }) => {

@@ -49,6 +49,7 @@ const schema = z.object({
   DEEPFORGE_PROGRESS_MAX_REVISIT_COUNT: z.coerce.number().int().positive().default(3),
   DEEPFORGE_INTELLIGENCE_ENABLED: z.string().default("true"),
   DEEPFORGE_INTELLIGENCE_LSP_ENABLED: z.string().default("false"),
+  DEEPFORGE_MEMORY_ENABLED: z.string().default("true"),
   DEEPFORGE_QUALITY_FORBIDDEN_PATHS: z.string().default(JSON.stringify(DEFAULT_FORBIDDEN_PATHS)),
   DEEPFORGE_QUALITY_ALLOWED_PATHS: z.string().default(""),
   DEEPFORGE_QUALITY_ALLOWED_COMMANDS: z.string().default(""),
@@ -109,6 +110,9 @@ export interface AppConfig {
   intelligence: {
     enabled: boolean;
     lspEnabled: boolean;
+  };
+  memory: {
+    enabled: boolean;
   };
 }
 
@@ -250,6 +254,9 @@ export function loadConfig(cwd = process.cwd()): AppConfig {
     intelligence: {
       enabled: parseBool(env.DEEPFORGE_INTELLIGENCE_ENABLED),
       lspEnabled: parseBool(env.DEEPFORGE_INTELLIGENCE_LSP_ENABLED)
+    },
+    memory: {
+      enabled: parseBool(env.DEEPFORGE_MEMORY_ENABLED)
     }
   };
 }
