@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 238 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 243 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -425,6 +425,17 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 238 tot
   failedAttempt/lesson и `loop.detected` с `controllerStrategy`/`nextAction`,
   блокирует дрейф в `tool.called`.
 - Не защищено: эффективность интервенций на реальных прогонах, live-бенчмарк.
+
+## tests/symbols.test.ts (5 tests)
+- Тестируемые src-модули: `src/intelligence/symbols.ts`
+  (`createSymbolIndex`, `SymbolIndex`, `SymbolEntry`).
+- Защищённое поведение: индексация Rust `struct/trait/impl/fn/mod/enum` с
+  line/exported; индексация TS `function/class/interface/type/variable/enum`;
+  `find` по имени; зависимости/зависимые по TS import и Rust use, body-скан
+  до следующего символа, comment-строки игнорируются.
+- Не защищено: вложенные/многострочные объявления, generic-сигнатуры сложнее
+  `<...>`, tree-sitter (не используется), подключение к `Agent.run()` и trace
+  `symbolQuery` (6.2–6.5), live-бенчмарк.
 
 ## tests/runtime/hardening.test.ts — см. выше.
 
