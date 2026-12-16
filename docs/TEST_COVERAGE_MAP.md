@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 236 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 238 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -284,6 +284,14 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 236 tot
   выключает.
 - Не защищено: live-прогон с реальным провайдером; конкурентные записи
   трейса из двух процессов (lock остаётся на уровне сессии).
+
+## tests/benchmark-lock.test.ts (2 tests)
+- Тестируемые src-модули: `src/benchmark/run-lock.ts`.
+- Защищённое поведение: второй benchmark при удерживаемом `benchmark.lock`
+  отклоняется (`BenchmarkLockError`, тег владельца в сообщении); освобождение
+  lock разрешает следующий запуск; stale-lock от мёртвого PID перехватывается.
+- Не защищено: конкурентные гонки stale-recovery двух процессов; сбои записи
+  lock-файла на уровне ФС.
 
 ## tests/acceptance.test.ts (7 tests)
 - Тестируемые src-модули: `src/benchmark/acceptance.ts`, `scripts/acceptance.ts`.

@@ -2,14 +2,14 @@
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
 **phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED; Stage 4: 4.1–4.6 done; S4-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M; Stage 5: 5.1–5.3 done; S5-REVIEW — L3 выполнен по ADR-013, verdict **FAIL**; см. `benchmarks/reviews/stage-3/REPORT.md`, `benchmarks/reviews/stage-4/REPORT.md`, `benchmarks/reviews/stage-5/REPORT.md`, `docs/questions/S3-REVIEW.md`, `docs/questions/S4-REVIEW.md`, `docs/questions/S5-REVIEW.md`).
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **236 automated tests pass.**
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **238 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **236/236 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **238/238 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -51,7 +51,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Tests
 
-✅ **236 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **238 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget (7) + budget fail-closed (9:
 `tests/budget.test.ts`) + trace (6: `tests/trace.test.ts`) + task-state
 (10: `tests/task-state.test.ts`) + scanner (6: `tests/scanner.test.ts`) +
@@ -72,7 +72,8 @@ isolation, kill boundary (9) + ADR-013 progress share/false interventions (1)
 + 7 acceptance engine tests
 (`tests/acceptance.test.ts`: all gates met, per-task veto, delta within
 noise band, missing wiring events, metric gaming via guard, unmet/missing
-probes, derived `strategyChangeAfterLoop`; report written to temp dir).
+probes, derived `strategyChangeAfterLoop`; report written to temp dir) +
+benchmark single-writer lock (2: `tests/benchmark-lock.test.ts`).
 
 ## Stage 3–7 (not started)
 
@@ -898,7 +899,8 @@ probes, derived `strategyChangeAfterLoop`; report written to temp dir).
   производный wiring; `src/runtime/agent.ts`: `callKey` в `tool.called` и
   `loop.detected`; `scripts/benchmark.ts`: `--progress on|off`, копирование
   `*.trace.jsonl`, `*.transcript.jsonl`, `*.bench-events.jsonl` для каждой
-  задачи и очистка временного workspace после задачи (фикс ENOSPC).
+  задачи, очистка временного workspace после задачи (фикс ENOSPC) и
+  single-writer lock `benchmark.lock` от конкурентных прогонов.
 - L2 probes: `stallChangesStrategy` (3 теста контроллера) и
   `healthyRunNoFalsePositive` (2 теста loop-detection) зелёные →
   `benchmarks/reviews/stage-5/probes.json`.
@@ -909,7 +911,7 @@ probes, derived `strategyChangeAfterLoop`; report written to temp dir).
   записал `benchmarks/reviews/stage-5/REPORT.md`.
 
 #### Тестирование
-- `npm test` → 236/236 pass.
+- `npm test` → 238/238 pass.
 - `npm run typecheck` → зелёный; `npm run build` → зелёный.
 - `npm run acceptance -- --stage 5` → exit 1, verdict **FAIL**:
   probes PASS; targets FAIL (`repeatedActionsHardReduction = -1.1905`,
@@ -922,7 +924,7 @@ probes, derived `strategyChangeAfterLoop`; report written to temp dir).
 - Baseline run-1: 7/9 success, 2 362 713 токенов; run-2: 7/9, 1 656 372.
 - Candidate run-1: 5/9, 933 871; run-2: 5/9, 1 132 578; run-3: 6/9, 954 101.
 - Инциденты: две прерванные попытки baseline run-2 из-за ENOSPC потратили
-  ≈1.81M токенов; итог S5-REVIEW ≈8.85M токенов (baseline ≈5.83M, candidate
+  ≈2.06M токенов; итог S5-REVIEW ≈9.10M токенов (baseline ≈6.08M, candidate
   ≈3.02M). `costUsd: null` (ADR-008). Stage 5 не принят по L3.
 
 #### Открытые вопросы / блокеры

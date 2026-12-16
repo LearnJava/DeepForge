@@ -51,12 +51,12 @@ double baseline с `--progress off`),
 ### Инциденты и перезапуски
 - Две попытки baseline run-2 прерваны `ENOSPC` из-за накопленных временных
   workspace `hard-lumen-01` (cargo target ~54 ГБ) и очистки только после
-  прогона: потрачено ≈1.81M токенов впустую (856 840/14 505 + 917 840/18 641
-  и 3 302/97). После фикса очистки workspace после каждой задачи
-  (`scripts/benchmark.ts`, коммит `d52af11`) run-2 выполнен полностью.
+  прогона: потрачено 2 064 212 токенов впустую (подробнее ниже). После фикса
+  очистки workspace после каждой задачи (`scripts/benchmark.ts`, коммит
+  `d52af11`) run-2 выполнен полностью.
 - Итоговый live-расход S5-REVIEW: baseline completed 4 019 085 + aborted
-  1 811 225 = ≈5.83M (в пределах выделенных ≈6–7M); candidate 3 020 550
-  (в пределах ≈10M); всего ≈8.85M токенов.
+  2 064 212 = ≈6.08M (в пределах выделенных ≈6–7M); candidate 3 020 550
+  (в пределах ≈10M); всего ≈9.10M токенов.
 - `costUsd: null` — прайс-лист не подключён (ADR-008).
 - `hard-lumen-01` остаётся manual-gated и падает pre/post guard
   `lumen-crates-tests` (`exit 101`, pre-existing red); `medium-03` —
@@ -235,3 +235,65 @@ double baseline с `--progress off`),
 | small-03 | small | costUsd | n/a | n/a | 0 |
 | small-03 | small | noProgressTokenShare | 0.5015 | 0.6050 | 0.4033 |
 | small-03 | small | falseInterventions | 0 | 2 | 0 |
+
+## Фактическое исполнение, инциденты и ограничения
+
+Дата прогонов: 2026-12-16 — 2026-12-17. Модель: `DEEPSEEK_MODEL=deepseek-flash`
+(live, без моков). Пин задач: cobra `27be4143`, lumen `4ac38d59`, fixture `HEAD`.
+Живой прогон выполнен по ADR-013 в одном окне: baseline — N=2 с
+`--progress off` (`DEEPFORGE_PROGRESS_ENABLED=false`), candidate — N=3 с
+включённым Stage 5. Вердикт — по медиане N=3, шумовая полоса — `|run-1 − run-2|`
+baseline по каждой задаче (столбец `noise` в таблице выше).
+
+### Учёт токенов и стоимость
+
+- Формула стоимости tokens-only из baseline-отчёта: `(in − cached)·miss +
+  cached·hit + out·out`. Прайс-лист не подключён, поэтому `costUsd: null` во
+  всех результатах (ADR-008), не 0.
+- Baseline run-1 (`s5-b1`): 7/9 success, `in=2 313 797`, `out=48 916`,
+  `cached=2 113 536`, total `2 362 713`.
+- Baseline run-2 (`s5-b2`): 7/9 success, `in=1 612 841`, `out=43 531`,
+  `cached=1 530 112`, total `1 656 372`.
+- Candidate run-1 (`s5-c1`): 5/9 success, `in=892 260`, `out=41 611`,
+  `cached=705 664`, total `933 871`.
+- Candidate run-2 (`s5-c2`): 5/9 success, `in=1 077 957`, `out=54 621`,
+  `cached=760 192`, total `1 132 578`.
+- Candidate run-3 (`s5-c3`): 6/9 success, `in=912 283`, `out=41 818`,
+  `cached=709 632`, total `954 101`.
+- Итого использовано в вердикте: `7 039 635` токенов (baseline `4 019 085` +
+  candidate `3 020 550`).
+
+### Инциденты и перезапуски
+
+- До финального `s5-b2` было две прерванные попытки baseline run-2 из-за
+  переполнения диска D: (ENOSPC: временные workspace задач и кеш сборки).
+  Они потратили `871 924` и `1 192 288` токенов (итого `2 064 212`) и в
+  вердикт не включены; их частичные артефакты перезаписаны финальным
+  прогоном. С учётом инцидента суммарный live-расход S5-REVIEW — примерно
+  `9 103 847` токенов (baseline ≈`6 083 297`, candidate `3 020 550`), в
+  пределах выделенного ADR-013 бюджета (≈6–7M baseline + ≈10M candidate).
+- Для предотвращения гонок `benchmarks/results` добавлен single-writer lock
+  `.deepforge/benchmark.lock` и удаление временного workspace задачи после
+  сохранения артефактов.
+
+### Ограничения и интерпретация
+
+- Вердикт **FAIL** не подгонялся и пороги `benchmarks/gates.json` post-hoc не
+  менялись. Probes (`stallChangesStrategy`, `healthyRunNoFalsePositive`) и
+  wiring (`loop.detected`: 170 событий; `strategyChangeAfterLoop`: 151 loop-
+  событие с последующим другим вызовом) зелёные, то есть механизм wired и
+  срабатывает; но на живых задачах он даёт ложные интервенции
+  (`falseInterventions` median 16 при пороге `<= 2`), растёт
+  `repeatedActions` на Hard (`repeatedActionsHardReduction = -1.1905`,
+  требуется `>= 0.30`), `noProgressTokenShareDelta = +0.0093` (требуется
+  `< 0`), падает `successRate` (`0.5556` vs baseline `0.7778`) и возникает
+  veto по `hard-ext-01` и `medium-02`.
+- Шумовая полоса по `success`/`repeatedActions` мала, но по латентности и
+  токенам на hard-lumen-01 велика (разные таймауты/объём работы); задача
+  `hard-lumen-01` не решена и в baseline, и в candidate. `medium-03` —
+  false-completion probe (baseline median success 0), в candidate
+  `falseCompletion` median 0. Pre-existing красные задачи baseline не
+  считаются регрессией Stage 5, но veto на `hard-ext-01`/`medium-02`
+  относится к задачам, которые baseline решал.
+- Следующий шаг: отдельные fix-пункты по контроллеру/детектору (итерация 1
+  из 3) и повторный Stage 5 Review; Stage 5 по L3 не принят.

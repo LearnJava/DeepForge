@@ -89,8 +89,8 @@ Resolution: `docs/DECISIONS.md` ADR-013 (до live-прогонов) фикси�
 FAIL (`repeatedActionsHardReduction = -1.1905`, `noProgressTokenShareDelta =
 +0.0093`), guards FAIL (`successRate 0.5556` vs `0.7778`,
 `falseInterventions = 16` vs `<= 2`), veto FAIL (`hard-ext-01`,
-`medium-02`). Фактический расход: baseline 5.83M (включая ≈1.81M на две
-прерванные ENOSPC-попытки run-2), candidate 3.02M; всего ≈8.85M токенов.
+`medium-02`). Фактический расход: baseline 6.08M (включая ≈2.06M на две
+прерванные ENOSPC-попытки run-2), candidate 3.02M; всего ≈9.10M токенов.
 Stage 5 не принят по L3; пороги post-hoc не менялись.
 
 Даже при одобренном варианте B текущие `benchmarks/gates.json` и движок
