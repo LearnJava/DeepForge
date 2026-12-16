@@ -28,6 +28,7 @@ export interface SymbolEntry {
 export interface SymbolIndex {
   build(input: string | WorkspaceInfo): Promise<SymbolEntry[]>;
   find(name: string): SymbolEntry[];
+  list(): SymbolEntry[];
   getDependencies(name: string): SymbolEntry[];
   getDependents(name: string): SymbolEntry[];
 }
@@ -283,6 +284,10 @@ export function createSymbolIndex(): SymbolIndex {
         dependencies: [...e.dependencies],
         usedBy: [...e.usedBy]
       }));
+    },
+
+    list(): SymbolEntry[] {
+      return entries.map(e => ({ ...e, dependencies: [...e.dependencies], usedBy: [...e.usedBy] }));
     },
 
     getDependencies(name: string): SymbolEntry[] {

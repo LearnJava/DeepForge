@@ -84,14 +84,16 @@ export function createFsTools(): Tool[] {
       function: {
         name: "read_file",
         description:
-          "Read a UTF-8 text file inside the workspace. Supports 1-based line ranges via offset/limit. " +
+          "Read a UTF-8 text file inside the workspace. Supports 1-based line ranges via offset/limit, " +
+          "or a symbol name to narrow the read to that indexed symbol. " +
           "Binary files and files over the size limit are rejected.",
         parameters: {
           type: "object",
           properties: {
             path: { type: "string" },
             offset: { type: "integer", description: "1-based start line", minimum: 1 },
-            limit: { type: "integer", description: "Max lines to return", minimum: 1, maximum: 2000 }
+            limit: { type: "integer", description: "Max lines to return", minimum: 1, maximum: 2000 },
+            symbol: { type: "string", description: "Narrow to an indexed symbol definition" }
           },
           required: ["path"],
           additionalProperties: false
