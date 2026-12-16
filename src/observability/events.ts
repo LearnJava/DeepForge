@@ -10,6 +10,7 @@ export type TraceEventType =
   | "file.cache_hit"
   | "loop.detected"
   | "progress.stalled"
+  | "progress.updated"
   | "completion.checked"
   | "test.run"
   | "policy.violation"

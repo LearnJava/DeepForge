@@ -133,6 +133,7 @@ function createAgent(
     traceEnabled: config.trace.enabled,
     context: config.context,
     quality: config.quality,
+    progress: config.progress,
     ...(costEstimator ? { costEstimator } : {}),
     ...(overrides.eventLog ? {
       onEvent: (event: { type: string; data?: Record<string, unknown> }) => {

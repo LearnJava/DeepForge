@@ -55,6 +55,7 @@ import type { ContextPack, LayerBudgets } from "../context/types.js";
 import { inspectDiff, type DiffAnalysis } from "../quality/diff-inspector.js";
 import { formatCompletionFeedback, verifyCompletion } from "../quality/completion-verifier.js";
 import { SideEffectPolicy } from "../quality/policy.js";
+import { DEFAULT_PROGRESS_CONFIG, ProgressTracker, type ProgressConfig } from "../progress/tracker.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -110,6 +111,8 @@ export interface AgentOptions {
     allowedPaths?: string[];
     allowedCommands?: string[];
   };
+  /** Progress tracking / stall detection (Stage 5.1); config.progress. */
+  progress?: ProgressConfig;
   /** Called when a tool needs user confirmation. */
   askUser: (toolName: string, category: PermissionCategory, description: string, preview?: string) => Promise<ApprovalAnswer>;
 }
@@ -249,6 +252,64 @@ export class Agent {
       }
       return result;
     };
+    const progressConfig = this.options.progress ?? DEFAULT_PROGRESS_CONFIG;
+    const progressTracker = progressConfig.enabled ? new ProgressTracker(progressConfig) : undefined;
+    let progressWasStalled = false;
+    const diffFingerprint = async (): Promise<string | undefined> => {
+      try {
+        const taskState = taskStateUpdater.getState();
+        const diff = await inspectDiff(this.options.workspace, {
+          changedFiles: taskState.changedFiles,
+          plan: taskState.plan
+        });
+        return JSON.stringify(diff.changedFiles.map(file => ({
+          path: file.path,
+          insertions: file.insertions,
+          deletions: file.deletions,
+          hunks: file.hunks.map(h => [h.header, h.added, h.removed])
+        })));
+      } catch {
+        // Non-git workspace: diff changes are unavailable.
+        return undefined;
+      }
+    };
+    if (progressTracker) {
+      const diff = await diffFingerprint();
+      progressTracker.observe({
+        state: taskStateUpdater.getState(),
+        ...(diff !== undefined ? { diff } : {})
+      });
+    }
+    const observeTurnProgress = async (turn: number, tokens: number): Promise<void> => {
+      if (!progressTracker) return;
+      const diff = await diffFingerprint();
+      const update = progressTracker.observe({
+        state: taskStateUpdater.getState(),
+        ...(diff !== undefined ? { diff } : {}),
+        tokens
+      });
+      await trace?.append("progress.updated", {
+        turn,
+        progressScore: update.progressScore,
+        signals: update.signals,
+        progressed: update.progressed,
+        stalled: update.stalled,
+        stepsWithoutProgress: update.stepsWithoutProgress,
+        tokensWithoutProgress: update.tokensWithoutProgress
+      });
+      if (update.stalled && !progressWasStalled) {
+        await trace?.append("progress.stalled", {
+          turn,
+          progressScore: update.progressScore,
+          stepsWithoutProgress: update.stepsWithoutProgress,
+          tokensWithoutProgress: update.tokensWithoutProgress,
+          maxStepsWithoutProgress: progressConfig.maxStepsWithoutProgress,
+          maxTokensWithoutProgress: progressConfig.maxTokensWithoutProgress
+        });
+      }
+      progressWasStalled = update.stalled;
+    };
+
     const persistedCost = typeof state.totals.costUsd === "number" ? state.totals.costUsd : 0;
     const persistedCostUnknown = state.totals.costUnknown === true || state.totals.costUsd === null;
     const costUnknown = persistedCostUnknown || !this.options.costEstimator;
@@ -390,6 +451,8 @@ export class Agent {
         });
       }
       this.updateBudgetReport(totals);
+      const turnTokens =
+        (result.usage?.promptTokens ?? 0) + (result.usage?.completionTokens ?? 0);
 
       messages.push(result.message);
       await this.store.saveMessage(sessionId, result.message);
@@ -400,6 +463,7 @@ export class Agent {
 
       const calls = result.message.tool_calls ?? [];
       if (calls.length === 0) {
+        await observeTurnProgress(turn, turnTokens);
         const answer = result.message.content ?? "(No text response.)";
         if (qualityConfig.enabled) {
           const taskState = taskStateUpdater.getState();
@@ -475,6 +539,7 @@ export class Agent {
         });
         await persistState();
       }
+      await observeTurnProgress(turn, turnTokens);
     }
 
     return finish(
