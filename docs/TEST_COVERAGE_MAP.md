@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 162 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 174 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -183,20 +183,25 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 162 tot
   межпроцессный resume (кэш session-only, in-memory); потребитель
   «не прогресс» — детектор 5.1/5.2.
 
-## tests/compaction.test.ts (5 tests)
+## tests/compaction.test.ts (17 tests)
 - Тестируемые src-модули: `src/context/compaction.ts` (`compactHistory`,
-  `estimateHistoryTokens`), `src/runtime/agent.ts` (триггеры по порогу и
-  resume, замена истории ContextPack), `src/config.ts`
-  (`DEEPFORGE_CONTEXT_COMPACTION_THRESHOLD`).
+  `estimateHistoryTokens`, `reconcileTaskState`), `src/runtime/agent.ts`
+  (триггеры по порогу, resume, `forceCompaction`, замена истории
+  ContextPack), `src/config.ts` (`DEEPFORGE_CONTEXT_COMPACTION_THRESHOLD`),
+  `benchmarks/compaction-recall/sessions.json`.
 - Защищённое поведение: превышение порога токенов вызывает компакцию,
   `context.compacted` эмитится с `dropped[]` и `messagesBefore/After`;
   fail-closed anchor-валидация возвращает исходные сообщения и эмитит
   `applied:false`/`error`; извлечение решений/гипотез/inspected/failed из
   истории через Updater; resume-триггер принудительно компактит даже ниже
-  порога; парсинг порога из env.
-- Не защищено: полная матрица якорей 3.10, reconciliation TaskState vs
-  последние 20 сообщений, forced compaction hook (3.10); реальная
-  регенерация L5 моделью (сейчас детерминированная выжимка TaskState).
+  порога; парсинг порога из env; матрица 10 синтетических сессий — каждый
+  якорь (решение, rejected hypothesis + reason, test result, changed file,
+  lesson) присутствует и в TaskState, и в собранном контексте; reconciliation
+  TaskState vs последние 20 сообщений возвращает и логирует `state_only`/
+  `message_only` расхождения в `context.compacted`; forced compaction hook
+  (ниже порога, `reason:"manual"`).
+- Не защищено: реальная регенерация L5 моделью (сейчас детерминированная
+  выжимка TaskState); live-прогоны компакции (Stage Review).
 
 ## tests/resume.test.ts (6 tests)
 - Тестируемые src-модули: `src/context/resume.ts` (`buildResumeContext`,
@@ -286,8 +291,8 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 162 tot
 ## tests/runtime/hardening.test.ts — см. выше.
 
 ## Сводные пробелы (для Stage 3+)
-- `enforceHistoryLimit`: нет тестов вообще; тихая ветка `chosen<0` без
-  маркера — известный bug (план 3.8).
+- `enforceHistoryLimit` удалён в 3.8 (заменён structured compaction); тихая
+  ветка `chosen<0` без маркера исправлена — все компакции маркированы.
 - `checkBudget` fail-closed покрыт в `tests/budget.test.ts` (3.2).
 - Loop detection: только идентичные call+result; семантика — Stage 5.
 - `git_status`/`git_diff` без тестов; cli/repl ком-анды кроме headless

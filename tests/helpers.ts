@@ -70,6 +70,7 @@ export function makeAgent(opts: {
   maxTurns?: number;
   maxHistoryChars?: number;
   traceEnabled?: boolean;
+  forceCompaction?: () => boolean | Promise<boolean>;
   costEstimator?: (usage: Usage, model: string) => number | undefined;
   policies?: Partial<Record<import("../src/types.js").PermissionCategory, import("../src/types.js").PermissionPolicy>>;
 }) {
@@ -87,6 +88,7 @@ export function makeAgent(opts: {
     workspace: opts.workspace,
     budget: opts.budget ?? {},
     ...(opts.traceEnabled !== undefined ? { traceEnabled: opts.traceEnabled } : {}),
+    ...(opts.forceCompaction ? { forceCompaction: opts.forceCompaction } : {}),
     permissions: new PermissionGate({
       policies: {
         read: "allow", write: "allow", execute: "allow", destructive: "allow", network: "allow",

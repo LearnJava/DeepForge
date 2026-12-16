@@ -88,6 +88,8 @@ export interface AgentOptions {
   costEstimator?: (usage: Usage, model: string) => number | undefined;
   /** Optional observability hook (event log, metrics). Never blocks the loop. */
   onEvent?: (event: AgentEvent) => void;
+  /** Hook that forces a manual compaction before the next turn when true. */
+  forceCompaction?: () => boolean | Promise<boolean>;
   /** Write `.deepforge/sessions/<id>.trace.jsonl` (config.trace.enabled). */
   traceEnabled?: boolean;
   /** Context builder layers/budgets (enabled by default, config.context). */
@@ -310,7 +312,14 @@ export class Agent {
         return finish("budget_exceeded", this.budgetMessage(totals), turn);
       }
 
-      await compactMessages("history_limit", false);
+      let forceCompaction = false;
+      try {
+        forceCompaction = Boolean(await this.options.forceCompaction?.());
+      } catch {
+        // A failing hook must not break the agent loop.
+        forceCompaction = false;
+      }
+      await compactMessages(forceCompaction ? "manual" : "history_limit", forceCompaction);
 
       this.options.onEvent?.({ type: "llm_request", data: { turn, model: this.options.model } });
       let result;
