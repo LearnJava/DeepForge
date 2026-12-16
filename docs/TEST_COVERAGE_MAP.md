@@ -463,6 +463,22 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 248 tot
 - Не защищено: сложные Cargo workspace exclude/renamed packages, подключение
   к `Agent.run()` и trace, live-бенчмарк.
 
+## tests/lsp.test.ts (4 tests)
+- Тестируемые src-модули: `src/intelligence/lsp.ts` (`createLspProvider`,
+  `isReadOnlyLspMethod`, `READ_ONLY_LSP_METHODS`), `src/config.ts`
+  (`intelligence.enabled`/`lspEnabled`).
+- Защищённое поведение: недоступный сервер (`start() === false`) → fallback на
+  `SymbolIndex` (`documentSymbol`/`definition`/`hover`/`diagnostics`/
+  `findSymbol` без падения); fake LSP-сервер получает только read-only методы
+  (+ `initialize`/`shutdown`/notifications), `textDocument/rename` и
+  `workspace/applyEdit` отклоняются до отправки; server-initiated
+  `workspace/applyEdit` получает error `-32601`, `initialize` объявляет
+  `applyEdit=false`, файл на диске не меняется; дефолты/override env
+  `DEEPFORGE_INTELLIGENCE_ENABLED`/`DEEPFORGE_INTELLIGENCE_LSP_ENABLED`.
+- Не защищено: реальный `rust-analyzer` (не установлен/не запускался), TS
+  language server, подключение к `Agent.run()`/trace `symbolQuery` (6.5),
+  live-бенчмарк.
+
 ## tests/runtime/hardening.test.ts — см. выше.
 
 ## Сводные пробелы (для Stage 3+)
