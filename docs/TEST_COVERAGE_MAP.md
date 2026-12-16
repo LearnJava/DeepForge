@@ -48,9 +48,8 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 220 tot
 - Защищённое поведение: блокировка идентичных вызовов с идентичным результатом
   после лимита; персистентность счётчика через resume; сброс счётчика при
   изменившемся результате; независимость счётчиков между сессиями.
-- Не защищено: **семантическое сходство вызовов** (другие аргументы, тот же
-  эффект); чередование A-B-A-B; поисковые циклы; параметры с косметическим
-  дрейфом — всё это Stage 5.
+- Не защищено: здесь только persisted repeat-guard; семантика, повторное
+  исследование, A-B-A-B и поисковые циклы покрыты `tests/loop-detection.test.ts` (5.2).
 
 ## tests/runtime/permissions.test.ts (7 tests)
 - Тестируемые src-модули: `src/runtime/permissions.ts` (`PermissionGate`).
@@ -387,12 +386,27 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 220 tot
 - Не защищено: ложные срабатывания stall на реальных прогонах, интервенции
   и смена стратегии (5.2–5.3), live-бенчмарк.
 
+## tests/loop-detection.test.ts (8 tests)
+- Тестируемые src-модули: `src/progress/loop-detection.ts` (`LoopDetector`),
+  `src/runtime/agent.ts` (наблюдение по tool call, trace `loop.detected`),
+  `src/config.ts` (`progress.loopWindow/similarityThreshold/maxRevisitCount`).
+- Защищённое поведение: пять типов циклов (identical, semantic similarity без
+  embeddings, revisit unchanged file > max, A-B-A-B alternation, search loop
+  с разными запросами и 0 новыми файлами/совпадающим hash); легитимное
+  повторное чтение после изменения файла не флагуется (сброс по hash);
+  дрейф параметров на непересекающихся диапазонах не даёт false-positive;
+  `Agent.run()` эмитит `loop.detected` с type/confidence/evidence/
+  suggestedStrategy.
+- Не защищено: интервенции и смена стратегии по `loop.detected` (5.3),
+  live-бенчмарк, ложные срабатывания на реальных прогонах.
+
 ## tests/runtime/hardening.test.ts — см. выше.
 
 ## Сводные пробелы (для Stage 3+)
 - `enforceHistoryLimit` удалён в 3.8 (заменён structured compaction); тихая
   ветка `chosen<0` без маркера исправлена — все компакции маркированы.
 - `checkBudget` fail-closed покрыт в `tests/budget.test.ts` (3.2).
-- Loop detection: только идентичные call+result; семантика — Stage 5.
+- Loop detection: идентичные call+result (persisted guard) + пять типов 5.2 в
+  `LoopDetector`; интервенции контроллера — 5.3.
 - `git_status`/`git_diff` без тестов; cli/repl ком-анды кроме headless
   не покрыты процессными тестами.

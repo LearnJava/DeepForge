@@ -44,6 +44,9 @@ const schema = z.object({
   DEEPFORGE_PROGRESS_ENABLED: z.string().default("true"),
   DEEPFORGE_PROGRESS_MAX_STEPS_WITHOUT_PROGRESS: z.coerce.number().int().positive().default(6),
   DEEPFORGE_PROGRESS_MAX_TOKENS_WITHOUT_PROGRESS: z.coerce.number().int().positive().default(20_000),
+  DEEPFORGE_PROGRESS_LOOP_WINDOW: z.coerce.number().int().positive().default(6),
+  DEEPFORGE_PROGRESS_SIMILARITY_THRESHOLD: z.coerce.number().gt(0).lte(1).default(0.8),
+  DEEPFORGE_PROGRESS_MAX_REVISIT_COUNT: z.coerce.number().int().positive().default(3),
   DEEPFORGE_QUALITY_FORBIDDEN_PATHS: z.string().default(JSON.stringify(DEFAULT_FORBIDDEN_PATHS)),
   DEEPFORGE_QUALITY_ALLOWED_PATHS: z.string().default(""),
   DEEPFORGE_QUALITY_ALLOWED_COMMANDS: z.string().default(""),
@@ -97,6 +100,9 @@ export interface AppConfig {
     enabled: boolean;
     maxStepsWithoutProgress: number;
     maxTokensWithoutProgress: number;
+    loopWindow: number;
+    similarityThreshold: number;
+    maxRevisitCount: number;
   };
 }
 
@@ -230,7 +236,10 @@ export function loadConfig(cwd = process.cwd()): AppConfig {
     progress: {
       enabled: parseBool(env.DEEPFORGE_PROGRESS_ENABLED),
       maxStepsWithoutProgress: env.DEEPFORGE_PROGRESS_MAX_STEPS_WITHOUT_PROGRESS,
-      maxTokensWithoutProgress: env.DEEPFORGE_PROGRESS_MAX_TOKENS_WITHOUT_PROGRESS
+      maxTokensWithoutProgress: env.DEEPFORGE_PROGRESS_MAX_TOKENS_WITHOUT_PROGRESS,
+      loopWindow: env.DEEPFORGE_PROGRESS_LOOP_WINDOW,
+      similarityThreshold: env.DEEPFORGE_PROGRESS_SIMILARITY_THRESHOLD,
+      maxRevisitCount: env.DEEPFORGE_PROGRESS_MAX_REVISIT_COUNT
     }
   };
 }
