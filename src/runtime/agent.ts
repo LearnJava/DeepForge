@@ -61,6 +61,10 @@ import {
   LoopDetector,
   type LoopDetectionConfig
 } from "../progress/loop-detection.js";
+import {
+  NextActionController,
+  type ControllerDecision
+} from "../progress/controller.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -267,7 +271,50 @@ export class Agent {
           maxRevisitCount: progressOptions?.maxRevisitCount ?? DEFAULT_LOOP_DETECTION_CONFIG.maxRevisitCount
         }, this.options.loopRepeatLimit)
       : undefined;
+    const controller = progressConfig.enabled
+      ? new NextActionController({
+          maxStepsWithoutProgress: progressConfig.maxStepsWithoutProgress,
+          maxCriticalWindows: 2
+        })
+      : undefined;
+    let controllerForceCompaction = false;
     let progressWasStalled = false;
+    let nextActionRevision = 0;
+    const pendingFeedback: string[] = [];
+    const applyControllerDecision = async (decision: ControllerDecision): Promise<void> => {
+      if (decision.outcome !== "intervene") return;
+      if (decision.nextAction) {
+        let nextAction = decision.nextAction;
+        if (nextAction === taskStateUpdater.getState().nextAction) {
+          nextAction = `${nextAction} (revision ${++nextActionRevision})`;
+        }
+        await taskStateUpdater.setNextAction(nextAction);
+        decision.nextAction = nextAction;
+      }
+      if (decision.failedAttempt) {
+        const attempt = decision.failedAttempt;
+        await taskStateUpdater.addFailedAttempt(attempt.action, attempt.approach, attempt.reason, attempt.lesson);
+      }
+      if (decision.openQuestion) await taskStateUpdater.addOpenQuestion(decision.openQuestion);
+      if (decision.strategy === "block_and_compact") {
+        const plan = taskStateUpdater.getState().plan;
+        const step = plan.find(s => s.status !== "completed");
+        if (step) {
+          await taskStateUpdater.updatePlan(
+            plan.map(s => (s === step ? { ...s, status: "blocked" as const } : s))
+          );
+        }
+      }
+      if (decision.forceCompaction) controllerForceCompaction = true;
+      if (decision.message) pendingFeedback.push(decision.message);
+    };
+    const flushPendingFeedback = async (): Promise<void> => {
+      while (pendingFeedback.length) {
+        const feedback: ChatMessage = { role: "user", content: pendingFeedback.shift()! };
+        messages.push(feedback);
+        await this.store.saveMessage(sessionId, feedback);
+      }
+    };
     const diffFingerprint = async (): Promise<string | undefined> => {
       try {
         const taskState = taskStateUpdater.getState();
@@ -293,8 +340,11 @@ export class Agent {
         ...(diff !== undefined ? { diff } : {})
       });
     }
-    const observeTurnProgress = async (turn: number, tokens: number): Promise<void> => {
-      if (!progressTracker) return;
+    const observeTurnProgress = async (
+      turn: number,
+      tokens: number
+    ): Promise<ControllerDecision | undefined> => {
+      if (!progressTracker) return undefined;
       const diff = await diffFingerprint();
       const update = progressTracker.observe({
         state: taskStateUpdater.getState(),
@@ -310,6 +360,7 @@ export class Agent {
         stepsWithoutProgress: update.stepsWithoutProgress,
         tokensWithoutProgress: update.tokensWithoutProgress
       });
+      const decision = controller?.observeProgress(update);
       if (update.stalled && !progressWasStalled) {
         await trace?.append("progress.stalled", {
           turn,
@@ -317,10 +368,14 @@ export class Agent {
           stepsWithoutProgress: update.stepsWithoutProgress,
           tokensWithoutProgress: update.tokensWithoutProgress,
           maxStepsWithoutProgress: progressConfig.maxStepsWithoutProgress,
-          maxTokensWithoutProgress: progressConfig.maxTokensWithoutProgress
+          maxTokensWithoutProgress: progressConfig.maxTokensWithoutProgress,
+          ...(decision?.strategy ? { controllerStrategy: decision.strategy } : {}),
+          ...(decision?.nextAction ? { nextAction: decision.nextAction } : {})
         });
       }
+      if (decision?.outcome === "intervene") await applyControllerDecision(decision);
       progressWasStalled = update.stalled;
+      return decision;
     };
     const observeToolLoop = async (
       turn: number,
@@ -350,6 +405,8 @@ export class Agent {
         ...(fileHash ? { fileHash } : {})
       });
       if (!detection) return;
+      const decision = controller?.observeLoop(detection, { name: call.name, args: call.arguments });
+      if (decision) await applyControllerDecision(decision);
       await trace?.append("loop.detected", {
         turn,
         callId: call.id,
@@ -357,7 +414,9 @@ export class Agent {
         type: detection.type,
         confidence: detection.confidence,
         evidence: detection.evidence,
-        suggestedStrategy: detection.suggestedStrategy
+        suggestedStrategy: detection.suggestedStrategy,
+        ...(decision?.strategy ? { controllerStrategy: decision.strategy } : {}),
+        ...(decision?.nextAction ? { nextAction: decision.nextAction } : {})
       });
     };
 
@@ -444,12 +503,12 @@ export class Agent {
         return finish("budget_exceeded", this.budgetMessage(totals), turn);
       }
 
-      let forceCompaction = false;
+      let forceCompaction = controllerForceCompaction;
+      controllerForceCompaction = false;
       try {
-        forceCompaction = Boolean(await this.options.forceCompaction?.());
+        forceCompaction = Boolean(await this.options.forceCompaction?.()) || forceCompaction;
       } catch {
         // A failing hook must not break the agent loop.
-        forceCompaction = false;
       }
       await compactMessages(forceCompaction ? "manual" : "history_limit", forceCompaction);
 
@@ -514,7 +573,11 @@ export class Agent {
 
       const calls = result.message.tool_calls ?? [];
       if (calls.length === 0) {
-        await observeTurnProgress(turn, turnTokens);
+        const progressDecision = await observeTurnProgress(turn, turnTokens);
+        if (progressDecision?.outcome === "stop_stalled") {
+          return finish("stalled", progressDecision.message ?? "Stopped (stalled).", turn + 1);
+        }
+        await flushPendingFeedback();
         const answer = result.message.content ?? "(No text response.)";
         if (qualityConfig.enabled) {
           const taskState = taskStateUpdater.getState();
@@ -569,21 +632,26 @@ export class Agent {
         totals.toolCalls++;
         this.options.onEvent?.({ type: "tool_call", data: { turn, name: call.name } });
         const isOverflow = overflow.includes(call);
+        const blockedReason =
+          !isOverflow && controller ? controller.checkToolCall(call.name, call.arguments) : undefined;
         const toolMessage = isOverflow
           ? await this.respondTool(sessionId, messages, call, `Tool call limit per turn exceeded (${this.options.maxToolCallsPerTurn}).`)
-          : await this.dispatchTool(sessionId, messages, toolContext, call, state, taskStateUpdater, () => { state.mutatingToolUsed = true; }, persistState, trace, policy);
+          : blockedReason
+            ? await this.respondTool(sessionId, messages, call, blockedReason)
+            : await this.dispatchTool(sessionId, messages, toolContext, call, state, taskStateUpdater, () => { state.mutatingToolUsed = true; }, persistState, trace, policy);
         if (toolMessage === "loop") {
           await trace?.append("loop.detected", { turn, name: call.name, callId: call.id });
           return finish("failed", loopMessage(call), turn + 1);
         }
-        if (!isOverflow) await observeToolLoop(turn, call, toolMessage);
+        if (!isOverflow && !blockedReason) await observeToolLoop(turn, call, toolMessage);
         await trace?.append("tool.called", {
           turn,
           callId: call.id,
           name: call.name,
           argsChars: call.arguments.length,
           resultChars: (toolMessage.content ?? "").length,
-          overflow: isOverflow
+          overflow: isOverflow,
+          ...(blockedReason ? { blocked: true } : {})
         });
         this.options.onEvent?.({
           type: "tool_result",
@@ -591,7 +659,11 @@ export class Agent {
         });
         await persistState();
       }
-      await observeTurnProgress(turn, turnTokens);
+      const progressDecision = await observeTurnProgress(turn, turnTokens);
+      if (progressDecision?.outcome === "stop_stalled") {
+        return finish("stalled", progressDecision.message ?? "Stopped (stalled).", turn + 1);
+      }
+      await flushPendingFeedback();
     }
 
     return finish(

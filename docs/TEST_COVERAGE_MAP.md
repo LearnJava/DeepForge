@@ -397,8 +397,21 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 220 tot
   дрейф параметров на непересекающихся диапазонах не даёт false-positive;
   `Agent.run()` эмитит `loop.detected` с type/confidence/evidence/
   suggestedStrategy.
-- Не защищено: интервенции и смена стратегии по `loop.detected` (5.3),
-  live-бенчмарк, ложные срабатывания на реальных прогонах.
+- Не защищено: live-бенчмарк, ложные срабатывания на реальных прогонах.
+
+## tests/controller.test.ts (6 tests)
+- Тестируемые src-модули: `src/progress/controller.ts`
+  (`NextActionController`, `callKey`), `src/runtime/agent.ts` (применение
+  решений контроллера, остановка `stalled`, блок косметического дрейфа),
+  `src/types.ts` (`AgentStatus`).
+- Защищённое поведение: порядок стратегий и смена nextAction на stall;
+  `record_lesson` с failedAttempt+lesson; остановка `stalled` после 2
+  critical no-progress окон; блок того же вызова с косметическим дрейфом
+  параметров (регистр/порядок ключей/offset+limit) и пропуск genuinely
+  разных вызовов; `Agent.run()` возвращает `stalled`, пишет nextAction,
+  failedAttempt/lesson и `loop.detected` с `controllerStrategy`/`nextAction`,
+  блокирует дрейф в `tool.called`.
+- Не защищено: эффективность интервенций на реальных прогонах, live-бенчмарк.
 
 ## tests/runtime/hardening.test.ts — см. выше.
 
