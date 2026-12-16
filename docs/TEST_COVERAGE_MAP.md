@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 140 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 148 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -153,6 +153,22 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 140 tot
   сканера.
 - Не защищено: интеграция в контекст `Agent.run()` (3.6); эвристики entry
   points для нестандартных языков; очень длинные имена файлов/строки.
+
+## tests/context-builder.test.ts (8 tests)
+- Тестируемые src-модули: `src/context/{types,budgeter,builder}.ts`,
+  `src/config.ts` (`context.*`), `src/runtime/agent.ts` (context wiring —
+  `context.built`).
+- Защищённое поведение: L0/L1 никогда не усекаются даже при превышении
+  бюджета (warning); `totalEstimatedTokens` и слои укладываются в
+  `DEEPFORGE_CONTEXT_MAX_TOKENS` / layer budgets; `dropped[]` сообщает об
+  усечении/отбрасывании; усечение внутри слоя помечается
+  `...[truncated]`; приоритет L3>L2>L4>L5 (L5 отбрасывается первым);
+  `formatAsMessages` даёт валидный массив (system/user/assistant+tool
+  pairing, orphan tool и незавершённые tool_calls вычищаются); `Agent.run()`
+  эмитит `context.built` с размерами слоёв и dropped; env контекста
+  парсятся с дефолтами.
+- Не защищено: пересборка контекста на каждом ходу, интеграция L4 recent
+  из живой истории, кэш чтения (3.7), структурная компакция (3.8).
 
 ## tests/process/process.test.ts (6 tests)
 - Тестируемые src-модули: `cli.ts`, `sdk.ts` (`spawnDeepforge`),

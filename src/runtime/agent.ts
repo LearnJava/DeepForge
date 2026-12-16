@@ -25,6 +25,18 @@ import { resolveInside } from "../tools/paths.js";
 import { TraceWriter } from "../observability/trace.js";
 import { TaskStore } from "../task/store.js";
 import { TaskStateUpdater } from "../task/updater.js";
+import { scanWorkspace } from "../context/scanner.js";
+import { buildRepoMap, type RepoMapCache } from "../context/repo-map.js";
+import {
+  buildContextPack,
+  contextPackLayerSizes,
+  formatAsMessages
+} from "../context/builder.js";
+import {
+  DEFAULT_CONTEXT_MAX_TOKENS,
+  DEFAULT_LAYER_BUDGETS
+} from "../context/budgeter.js";
+import type { ContextPack, LayerBudgets } from "../context/types.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -63,6 +75,12 @@ export interface AgentOptions {
   onEvent?: (event: AgentEvent) => void;
   /** Write `.deepforge/sessions/<id>.trace.jsonl` (config.trace.enabled). */
   traceEnabled?: boolean;
+  /** Context builder layers/budgets (enabled by default, config.context). */
+  context?: {
+    enabled: boolean;
+    maxTokens: number;
+    layerBudgets: LayerBudgets;
+  };
   /** Called when a tool needs user confirmation. */
   askUser: (toolName: string, category: PermissionCategory, description: string, preview?: string) => Promise<ApprovalAnswer>;
 }
@@ -82,6 +100,7 @@ interface Totals {
 
 export class Agent {
   private budgetReport: BudgetReport;
+  private readonly repoMapCache: RepoMapCache = new Map();
 
   constructor(
     private readonly provider: ProviderLike,
@@ -143,6 +162,20 @@ export class Agent {
       loadedEvidence.evidence,
       async (type, payload) => { await trace?.append(type, payload); }
     );
+    const contextConfig = this.options.context ?? {
+      enabled: true,
+      maxTokens: DEFAULT_CONTEXT_MAX_TOKENS,
+      layerBudgets: DEFAULT_LAYER_BUDGETS
+    };
+    if (contextConfig.enabled) {
+      const pack = await this.buildContext(task, taskStateUpdater, contextConfig);
+      this.applyContextToMessages(messages, pack);
+      await trace?.append("context.built", {
+        layers: contextPackLayerSizes(pack),
+        totalEstimatedTokens: pack.totalEstimatedTokens,
+        dropped: pack.dropped
+      });
+    }
     const persistedCost = typeof state.totals.costUsd === "number" ? state.totals.costUsd : 0;
     const persistedCostUnknown = state.totals.costUnknown === true || state.totals.costUsd === null;
     const costUnknown = persistedCostUnknown || !this.options.costEstimator;
@@ -515,6 +548,52 @@ export class Agent {
     if (totals.costUnknown) parts.push("cost=unknown");
     else if (totals.costUsd !== null && totals.costUsd > 0) parts.push(`cost=$${totals.costUsd.toFixed(4)}`);
     return `Budget limit reached (${parts.join(", ")}). Task is not verified as complete.`;
+  }
+
+  private async buildContext(
+    task: string | undefined,
+    updater: TaskStateUpdater,
+    config: { maxTokens: number; layerBudgets: LayerBudgets }
+  ): Promise<ContextPack> {
+    const state = updater.getState();
+    let repoMap = "";
+    try {
+      const info = await scanWorkspace(this.options.workspace);
+      repoMap = buildRepoMap(info, { cache: this.repoMapCache }).text;
+    } catch {
+      // Context building must never break the agent run.
+    }
+    const files: string[] = [];
+    for (const file of state.inspectedFiles) {
+      files.push(`- ${file.path} (${file.relevance})${file.finding ? `: ${file.finding}` : ""}`);
+    }
+    for (const file of state.changedFiles) {
+      files.push(`- ${file.path} (changed: ${file.reason})`);
+    }
+    return buildContextPack({
+      goal: state.goal || task || "",
+      criteria: state.acceptanceCriteria,
+      constraints: state.constraints,
+      plan: state.plan,
+      nextAction: state.nextAction,
+      openQuestions: state.openQuestions,
+      lessons: state.failedAttempts.map(f => f.lesson),
+      repoMap,
+      files: files.join("\n")
+    }, {
+      maxTokens: config.maxTokens,
+      layerBudgets: config.layerBudgets
+    });
+  }
+
+  private applyContextToMessages(messages: ChatMessage[], pack: ContextPack): void {
+    const built = formatAsMessages(pack);
+    const system = built.find(m => m.role === "system");
+    if (system && messages[0]?.role === "system") {
+      messages[0] = { role: "system", content: `${SYSTEM_PROMPT}\n\n${system.content ?? ""}` };
+    }
+    const userBlocks = built.filter(m => m.role === "user");
+    if (userBlocks.length) messages.splice(1, 0, ...userBlocks);
   }
 
   /**
