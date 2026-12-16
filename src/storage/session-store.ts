@@ -48,10 +48,15 @@ export class SessionStore {
     this.dir = path.join(workspace, ".deepforge", "sessions");
   }
 
-  private file(sessionId: string): string {
+  /** Flat per-session file path, e.g. sessionPath(id, "trace.jsonl"). */
+  sessionPath(sessionId: string, extension: string): string {
     // Prevent path traversal via crafted session ids.
     if (!/^[\w.-]+$/.test(sessionId)) throw new Error(`Invalid session id: ${sessionId}`);
-    return path.join(this.dir, `${sessionId}.jsonl`);
+    return path.join(this.dir, `${sessionId}.${extension.replace(/^\./, "")}`);
+  }
+
+  private file(sessionId: string): string {
+    return this.sessionPath(sessionId, "jsonl");
   }
 
   async append(sessionId: string, event: SessionEvent): Promise<void> {

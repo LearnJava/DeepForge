@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 106 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 112 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -124,6 +124,22 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 106 tot
   внешние репозитории в CI, сетевые ретраи git, полная семантика
   `reReadRatio` при разных границах kill.
 
+## tests/trace.test.ts (6 tests)
+- Тестируемые src-модули: `src/observability/{events,trace}.ts`,
+  `src/storage/session-store.ts` (`sessionPath`), `src/runtime/agent.ts`
+  (trace-wiring), `src/config.ts` (`trace.enabled`), `scripts/trace-view.ts`
+  (общая логика `reconstructContextDecisions`/`formatTraceView`).
+- Защищённое поведение: событие `tool.called` на каждый tool call (callId,
+  name, sessionId); валидный JSONL (`ts/sessionId/type/payload`); transcript
+  не меняется (типы событий совпадают с прогоном без трейса, следов
+  `tool.called`/`context.compacted` в нём нет); `context.compacted`
+  с `dropped[]`/`kept` реконструируется trace-view; `context.built` (форма
+  3.6) даёт layers + dropped; трейс пишется в `<id>.trace.jsonl` и
+  отключается флагом; `DEEPFORGE_TRACE_ENABLED` дефолт true, `false`
+  выключает.
+- Не защищено: live-прогон с реальным провайдером; конкурентные записи
+  трейса из двух процессов (lock остаётся на уровне сессии).
+
 ## tests/acceptance.test.ts (6 tests)
 - Тестируемые src-модули: `src/benchmark/acceptance.ts`, `scripts/acceptance.ts`.
 - Защищённое поведение: PASS при всех гейтах stage 3 (probes/targets/guards/
@@ -134,8 +150,9 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 106 tot
   но successRate упал); probes Max/boolean/missing. CLI smoke вручную: чтение
   реальных baseline `report.json` + отсутствие traces/probes → FAIL (exit 1),
   отчёт пишется.
-- Не защищено: реальные live-трейсы Stage 3+ (trace-события ещё не
-  эмитятся рантаймом), ablation flag off/on (механика Stage Review),
+- Не защищено: реальные live-трейсы Stage 3+ (с 3.1 рантайм эмитит
+  `tool.called`/`context.compacted`/`loop.detected`; остальные типы появятся
+  в 3.2–3.10), ablation flag off/on (механика Stage Review),
   числовые пороги будущих стадий без соответствующих метрик (`<=threshold`,
   `<=budget` дают FAIL, пока данных нет).
 

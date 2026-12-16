@@ -68,6 +68,8 @@ export function makeAgent(opts: {
   budget?: Budget;
   loopRepeatLimit?: number;
   maxTurns?: number;
+  maxHistoryChars?: number;
+  traceEnabled?: boolean;
   costEstimator?: (usage: Usage, model: string) => number | undefined;
   policies?: Partial<Record<import("../src/types.js").PermissionCategory, import("../src/types.js").PermissionPolicy>>;
 }) {
@@ -81,9 +83,10 @@ export function makeAgent(opts: {
     maxFileBytes: 100_000,
     maxCommandSeconds: 30,
     loopRepeatLimit: opts.loopRepeatLimit ?? 3,
-    maxHistoryChars: 400_000,
+    maxHistoryChars: opts.maxHistoryChars ?? 400_000,
     workspace: opts.workspace,
     budget: opts.budget ?? {},
+    ...(opts.traceEnabled !== undefined ? { traceEnabled: opts.traceEnabled } : {}),
     permissions: new PermissionGate({
       policies: {
         read: "allow", write: "allow", execute: "allow", destructive: "allow", network: "allow",
