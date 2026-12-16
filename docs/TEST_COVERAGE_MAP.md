@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 243 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 246 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -436,6 +436,19 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 243 tot
 - Не защищено: вложенные/многострочные объявления, generic-сигнатуры сложнее
   `<...>`, tree-sitter (не используется), подключение к `Agent.run()` и trace
   `symbolQuery` (6.2–6.5), live-бенчмарк.
+
+## tests/deps.test.ts (3 tests)
+- Тестируемые src-модули: `src/intelligence/deps.ts`
+  (`createDependencyGraph`, `DependencyGraph`, `ImpactReport`).
+- Защищённое поведение: прямые импорты TS (`import ... from`, многострочные,
+  side-effect/dynamic, резолв `.js`→`.ts` и `index.*`, внешние пакеты
+  игнорируются) и Rust (`mod`, `use crate::`, `super::`, комментарии
+  игнорируются); прямые и транзитивные dependents, устойчивость к циклам;
+  `impact` report с changed/direct/transitive/affected и связью с RepoMap
+  (`repoMap.hash` совпадает с `buildRepoMap`).
+- Не защищено: re-export.ts/js-расширения кроме `.js`→`.ts`, Rust
+  `#[path]`/inline-модули/glob-импорты, подключение к `Agent.run()` и trace,
+  live-бенчмарк.
 
 ## tests/runtime/hardening.test.ts — см. выше.
 
