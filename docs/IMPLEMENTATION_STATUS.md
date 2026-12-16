@@ -1382,6 +1382,33 @@ benchmark single-writer lock (2: `tests/benchmark-lock.test.ts`).
 - F.2 по `STATUS-P1.md` — только после отдельного решения владельца по
   блокеру F.1 (или отдельная задача на бюджет/ADR).
 
+### F.2 Финальная документация — BLOCKED (2026-12-17)
+
+#### Что сделано
+- Владелец не ответил в неинтерактивном прогоне; применён первый/рекомендованный
+  вариант A: зафиксировать F.2 как BLOCKED вслед за F.1 без синхронизации
+  документации и без выдуманных итоговых метрик (`benchmarks/final/REPORT.md`
+  отсутствует).
+- Эскалация и resolution — в `docs/questions/F.2.md`; указатель
+  `PHASE-F-TASKS.md:26` удалён из `STATUS-P1.md`.
+- Пункт `3.5 Repository Map` из метки сессии уже реализован и слит ранее
+  (`src/context/repo-map.ts`, `tests/repo-map.test.ts`).
+
+#### Тестирование
+- `npm test` → 277/277 pass (изменения только документационные);
+  `npm run typecheck` и `npm run build` — зелёные.
+
+#### Live-прогон
+- Не выполнялся: не требуется для документационного BLOCKED-пункта.
+
+#### Открытые вопросы / блокеры
+- Блокер: отдельный live-бюджет и ADR по гейтам S6/S7, решение по S5-REVIEW;
+  F.3 зависит от F.1/F.2 и не начат.
+
+#### Следующий шаг
+- F.3 по `STATUS-P1.md` — только после отдельного решения владельца по
+  блокеру F.1 (бюджет/ADR/S5-REVIEW).
+
 ## Known issues
 
 1. `run_command` risk classification is heuristic — unusual destructive
