@@ -34,7 +34,13 @@ export interface TaskRunResult {
   taskId: string;
   difficulty: string;
   scenario?: string;
+  /** Final verdict status: agent status, "error" (no activity), "invalid_task". */
+  status?: string;
   success: boolean;
+  /** True when proof checks are all manual — auto-success is impossible. */
+  pendingManual?: boolean;
+  /** Path to bench-diff.patch captured before post-run check injection. */
+  diffPath?: string;
   metrics: BenchmarkMetrics;
   preChecks: CheckResult[];
   postChecks: CheckResult[];

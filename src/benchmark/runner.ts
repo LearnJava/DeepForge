@@ -34,6 +34,8 @@ export interface RunnerOptions {
   repoRoot?: string;
   /** Tool-activity count at which kill-resume kills the first process (default 6). */
   killAtToolActivity?: number;
+  /** Override the CLI entry for spawnDeepforge (tests inject a fake CLI). */
+  cliEntry?: string;
   log?: (msg: string) => void;
 }
 
@@ -43,11 +45,22 @@ export interface PreparedWorkspace {
   isFixture: boolean;
 }
 
-function isFixtureRepository(repository: string): boolean {
-  // External repos look like "github.com/owner/repo" (host has a dot) or a URL;
-  // fixture paths are plain repo-relative paths like "benchmarks/fixtures/x".
-  if (repository.includes("://") || repository.startsWith("git@")) return false;
-  return !/^[\w-]+(\.[\w-]+)+\/[\w.-]+\/[\w.-]+$/.test(repository);
+/**
+ * Normalizes a task `repository` spec into a clone URL, or null when the spec
+ * is neither a recognized remote form nor resolvable locally.
+ * Order: full URLs pass through; known forges get https; bare owner/repo
+ * defaults to github.com; anything else → null.
+ */
+export function resolveCloneUrl(repository: string): string | null {
+  if (/^(https?:\/\/|git@|ssh:\/\/)/.test(repository)) return repository;
+  const core = repository.trim().replace(/\.git$/, "");
+  const segments = core.split("/").filter(s => s.length > 0);
+  const host = segments[0] ?? "";
+  if (["github.com", "gitlab.com", "bitbucket.org"].includes(host)) {
+    return `https://${core}.git`;
+  }
+  if (segments.length === 2) return `https://github.com/${core}.git`;
+  return null;
 }
 
 async function git(args: string[], cwd: string, env: Record<string, string> = {}): Promise<string> {
@@ -58,8 +71,9 @@ async function git(args: string[], cwd: string, env: Record<string, string> = {}
 
 /** Prepares an isolated workspace copy: fixture → deterministic git repo; external → clone+checkout. */
 export async function prepareWorkspace(task: BenchmarkTask, destDir: string, repoRoot = DEFAULT_REPO_ROOT): Promise<PreparedWorkspace> {
-  const isFixture = isFixtureRepository(task.repository);
   await fs.mkdir(destDir, { recursive: true });
+  // Local fixture path wins; anything else is treated as a remote spec.
+  const isFixture = await fs.stat(path.resolve(repoRoot, task.repository)).then(s => s.isDirectory()).catch(() => false);
 
   if (isFixture) {
     const src = path.join(repoRoot, task.repository);
@@ -78,7 +92,8 @@ export async function prepareWorkspace(task: BenchmarkTask, destDir: string, rep
   }
 
   // External repository: fetch the pinned commit shallowly, fallback to full clone.
-  const url = task.repository.startsWith("http") ? task.repository : `https://github.com/${task.repository}.git`;
+  const url = resolveCloneUrl(task.repository);
+  if (!url) throw new Error(`Invalid repository spec: ${task.repository}`);
   await git(["init", "-q", "."], destDir);
   await git(["remote", "add", "origin", url], destDir);
   try {
@@ -108,11 +123,26 @@ function strParam(params: Record<string, unknown>, key: string): string {
 }
 
 /** Runs one acceptance check inside the workspace copy. Manual checks are skipped (passed=null). */
-export async function runAcceptanceCheck(check: AcceptanceCheck, ws: string, repoRoot = DEFAULT_REPO_ROOT, timeoutMs = 300_000): Promise<CheckResult> {
+export async function runAcceptanceCheck(check: AcceptanceCheck, ws: string, repoRoot = DEFAULT_REPO_ROOT, timeoutMs = 300_000, injectedFiles?: string[]): Promise<CheckResult> {
   const base = { id: check.id, type: check.type };
   const done = (passed: boolean | null, detail?: string): CheckResult =>
     ({ ...base, passed, ...(detail ? { detail } : {}) });
+  // Verify files are scoped to THIS check: injected before it runs and removed
+  // right after, so sibling checks (e.g. `go test ./...` guards) never see them.
+  const localInjected: string[] = [];
   try {
+    // Verify-file injection (idempotent) before any automated check type.
+    const inject = check.params.injectFiles;
+    if (check.type !== "manual" && Array.isArray(inject)) {
+      for (const item of inject as { from?: string; to?: string }[]) {
+        if (item.from && item.to) {
+          await fs.mkdir(path.join(ws, path.dirname(item.to)), { recursive: true });
+          await fs.copyFile(path.join(repoRoot, item.from), path.join(ws, item.to));
+          localInjected.push(item.to);
+          injectedFiles?.push(item.to);
+        }
+      }
+    }
     switch (check.type) {
       case "manual":
         return done(null, strParam(check.params, "note") || check.description);
@@ -130,16 +160,6 @@ export async function runAcceptanceCheck(check: AcceptanceCheck, ws: string, rep
       }
       case "test-passes":
       case "command-exits-zero": {
-        // Optional verify-file injection before running.
-        const inject = check.params.injectFiles;
-        if (Array.isArray(inject)) {
-          for (const item of inject as { from?: string; to?: string }[]) {
-            if (item.from && item.to) {
-              await fs.mkdir(path.join(ws, path.dirname(item.to)), { recursive: true });
-              await fs.copyFile(path.join(repoRoot, item.from), path.join(ws, item.to));
-            }
-          }
-        }
         const command = strParam(check.params, "command");
         const res = await runShell(command, ws, timeoutMs);
         const tail = res.output.trim().split("\n").slice(-15).join("\n");
@@ -151,9 +171,15 @@ export async function runAcceptanceCheck(check: AcceptanceCheck, ws: string, rep
         const ok = new RegExp(pattern).test(diff.output);
         return done(ok, ok ? undefined : `git diff HEAD lacks /${pattern}/`);
       }
+      default:
+        return done(false, `unknown check type: ${check.type}`);
     }
   } catch (error) {
     return done(false, error instanceof Error ? error.message : String(error));
+  } finally {
+    for (const rel of localInjected) {
+      await fs.rm(path.join(ws, rel), { force: true }).catch(() => {});
+    }
   }
 }
 
@@ -203,19 +229,44 @@ export async function runBenchmarkTask(task: BenchmarkTask, options: RunnerOptio
   const transcriptPath = path.join(ws, ".deepforge", "sessions", `${sessionId}.jsonl`);
   const eventLogPath = path.join(ws, "bench-events.jsonl");
 
-  // Pre-run checks (regression + probe baseline).
+  // Pre-run checks (with verify-file injection), then cleanup so injected
+  // files are invisible to the agent.
   const preChecks: CheckResult[] = [];
+  const injectedFiles: string[] = [];
   for (const check of task.acceptanceChecks) {
-    preChecks.push(await runAcceptanceCheck(check, ws, repoRoot));
+    preChecks.push(await runAcceptanceCheck(check, ws, repoRoot, 300_000, injectedFiles));
+  }
+  for (const rel of injectedFiles) {
+    await fs.rm(path.join(ws, rel), { force: true });
+  }
+
+  // Roles: proof gates success; guard only feeds regression. Manual proofs are
+  // flagged via pendingManual and never count toward automated success.
+  const isManual = (c: AcceptanceCheck) => c.type === "manual";
+  const proofIdx = task.acceptanceChecks
+    .map((c, i) => ({ c, i }))
+    .filter(x => x.c.role === "proof" && !isManual(x.c))
+    .map(x => x.i);
+  const pendingManual = task.acceptanceChecks.some(c => c.role === "proof" && isManual(c));
+
+  // Vacuous-task invariant: with ≥1 automated proof, at least one must fail
+  // pre-run — otherwise the task proves nothing. Manual-gated tasks (no
+  // automated proof) skip this check.
+  let invalidTask = false;
+  if (proofIdx.length > 0 && proofIdx.every(i => preChecks[i]!.passed === true)) {
+    invalidTask = true;
+    errors.push("vacuous task: all proof checks pass pre-run");
   }
 
   let finalStatus: string | null = null;
   let killBoundaryLines: number | undefined;
+  let stdoutText = "";
+  let diffPath: string | undefined;
 
   const maxTurns = MAX_TURNS_BY_DIFFICULTY[task.difficulty];
   const costUsdKnown = Boolean(process.env.DEEPFORGE_PRICE_SCHEDULE || options.env?.DEEPFORGE_PRICE_SCHEDULE);
 
-  try {
+  if (!invalidTask) try {
     if (mode === "inprocess") {
       if (!options.provider) throw new Error("inprocess mode requires options.provider");
       const store = new SessionStore(ws);
@@ -247,8 +298,6 @@ export async function runBenchmarkTask(task: BenchmarkTask, options: RunnerOptio
       finalStatus = result.status;
     } else {
       // subprocess mode via spawnDeepforge SDK.
-      const distCli = path.join(repoRoot, "dist", "cli.js");
-      const useDist = await fs.stat(distCli).then(() => true).catch(() => false);
       const env: Record<string, string> = {
         DEEPFORGE_WORKSPACE: ws,
         DEEPFORGE_EVENT_LOG: eventLogPath,
@@ -267,14 +316,16 @@ export async function runBenchmarkTask(task: BenchmarkTask, options: RunnerOptio
         task: task.prompt,
         sessionId,
         env,
-        // dist build runs with cwd=workspace; tsx fallback needs repo root for
-        // module resolution — DEEPFORGE_WORKSPACE env still points at the copy.
-        cwd: useDist ? ws : repoRoot
+        ...(options.cliEntry ? { cliEntry: options.cliEntry } : {}),
+        // cwd must be repoRoot: under tsx the CLI entry is src/cli.ts and
+        // `--import tsx` resolves from the child's cwd (same pattern as
+        // tests/process/process.test.ts). The agent's workspace is set via
+        // DEEPFORGE_WORKSPACE, not cwd.
+        cwd: repoRoot
       };
 
       const proc = spawnDeepforge(spawnOpts);
       log(`[bench] spawned pid=${proc.pid} session=${sessionId}`);
-      let stdoutText = "";
       proc.stdout?.on("data", d => { stdoutText += String(d); });
       proc.stderr?.on("data", d => { stdoutText += String(d); });
 
@@ -323,18 +374,55 @@ export async function runBenchmarkTask(task: BenchmarkTask, options: RunnerOptio
     errors.push(error instanceof Error ? error.message : String(error));
   }
 
-  // Post-run checks.
-  const postChecks: CheckResult[] = [];
-  for (const check of task.acceptanceChecks) {
-    postChecks.push(await runAcceptanceCheck(check, ws, repoRoot));
+  // Agent-activity invariant: no transcript or zero completed provider
+  // requests means the agent never really ran — the run is an error, and
+  // acceptance checks cannot serve as proof of success.
+  const statePath = path.join(ws, ".deepforge", "sessions", `${sessionId}.state.json`);
+  const transcriptExists = await fs.stat(transcriptPath).then(() => true).catch(() => false);
+  let providerRequests = 0;
+  try {
+    const st = JSON.parse(await fs.readFile(statePath, "utf8")) as { totals?: { requests?: number } };
+    providerRequests = st.totals?.requests ?? 0;
+  } catch { /* no state file */ }
+  let noActivity: string | null = null;
+  if (!transcriptExists) noActivity = "session transcript missing";
+  else if (providerRequests === 0) noActivity = "zero provider requests";
+  if (noActivity) {
+    errors.push(`no agent activity: ${noActivity}`);
+    if (stdoutText.trim()) errors.push(`child output tail: ${stdoutText.trim().slice(-800)}`);
   }
 
-  const automated = postChecks.filter(c => c.passed !== null);
-  const success = automated.length > 0 && automated.every(c => c.passed === true);
+  // Patch/diff snapshot BEFORE post-run injection, so verify files injected
+  // by checks never appear in the agent's diff.
+  if (!invalidTask) {
+    // Stage everything (harness artifacts excluded), snapshot the patch, then
+    // unstage — `git diff --exit-code`-style checks must keep working against
+    // a clean index afterwards.
+    const diffRes = await runShell(
+      "git add -A -- . \":(exclude)node_modules\" \":(exclude).deepforge\" \":(exclude)bench-events.jsonl\" \":(exclude)bench-diff.patch\" && git diff --cached HEAD & git reset -q",
+      ws, 120_000);
+    diffPath = path.join(ws, "bench-diff.patch");
+    await fs.writeFile(diffPath, diffRes.output, "utf8").catch(() => {});
+  }
+
+  // Post-run checks (injection is idempotent; files were cleaned pre-agent).
+  const postChecks: CheckResult[] = [];
+  if (!invalidTask) {
+    for (const check of task.acceptanceChecks) {
+      postChecks.push(await runAcceptanceCheck(check, ws, repoRoot));
+    }
+  }
+
+  const proofPost = proofIdx.map(i => postChecks[i]).filter((c): c is CheckResult => c !== undefined);
+  const success = !invalidTask && !noActivity
+    && proofPost.length > 0
+    && proofPost.every(c => c.passed === true);
   const regression = postChecks.some(c => {
     const pre = preChecks.find(p => p.id === c.id);
     return pre?.passed === true && c.passed === false;
   });
+
+  const status = invalidTask ? "invalid_task" : noActivity ? "error" : (finalStatus ?? "error");
 
   const metrics: BenchmarkMetrics = await computeMetrics({
     taskId: task.id,
@@ -353,7 +441,10 @@ export async function runBenchmarkTask(task: BenchmarkTask, options: RunnerOptio
     taskId: task.id,
     difficulty: task.difficulty,
     ...(task.scenario ? { scenario: task.scenario } : {}),
+    status,
     success,
+    ...(pendingManual ? { pendingManual: true } : {}),
+    ...(diffPath ? { diffPath } : {}),
     metrics,
     preChecks,
     postChecks,

@@ -2,14 +2,14 @@
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
 **phase 0.3 (benchmark harness) реализован** на ветке `feat/bench-harness`.
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **76 automated tests pass.**
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **91 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **76/76 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **91/91 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -29,14 +29,17 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 | `src/tools/index.ts` + tools/* | ✅ | 8 tools, schema validation, path/symlink protection |
 | `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
 | `src/usage/*` | ✅ | usage normalization, price schedules, cost ledger |
-| `src/benchmark/*` + `scripts/benchmark.ts` | ✅ | task schema, isolated workspace prep, acceptance checks, mechanical metrics, JSON+MD reports, kill-resume watcher; `npm run benchmark` |
+| `src/benchmark/*` + `scripts/benchmark.ts` | ✅ | task schema (proof/guard roles), clone-URL resolution, isolated workspace prep, acceptance checks with verify-file injection, activity invariant, vacuous-task guard, mechanical metrics, JSON+MD reports, kill-resume watcher; `npm run benchmark` |
 
 ## Tests
 
-✅ **76 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **91 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget + 6 real-process integration tests
-(`tests/process/process.test.ts`) + 9 benchmark harness tests
-(`tests/benchmark.test.ts`, mock provider, no API key).
+(`tests/process/process.test.ts`) + 24 benchmark harness tests
+(`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
+calibration/isolation/probe/reReadRatio (9) + clone-URL resolve (7) +
+harness correctness — cwd, activity invariant, vacuous/guard/manual-gated,
+injection lifecycle, patch ordering (8).
 
 ## Stage 3–7 (not started)
 
@@ -71,3 +74,11 @@ session-store+lock, tools, usage/budget + 6 real-process integration tests
 10. `maxRequests` budget exists in `Budget` type but is not configurable via env.
 11. USD budget without a price schedule is an illusion of protection — cost
     is "unavailable", only token/request limits actually protect.
+12. Benchmark runner sets a fallback `DEEPFORGE_BUDGET_TOKENS=999999999`
+    neutralizer when a task JSON lacks `maxTokens`; cleanup together with
+    the `BUDGET_REQUESTS` channel in stage 3.2.
+
+Fixed during 0.3.1/0.4-prep (not known issues): clone-URL host duplication
+(`resolveCloneUrl()`), child cwd vs tsx-entry (`cwd: repoRoot`), vacuous
+acceptance checks on hard tasks (proof/guard roles + non-vacuity invariant),
+no-activity runs counted as success (activity invariant → `status:"error"`).
