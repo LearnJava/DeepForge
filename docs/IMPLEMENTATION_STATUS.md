@@ -71,3 +71,7 @@ session-store+lock, tools, usage/budget + 6 real-process integration tests
 10. `maxRequests` budget exists in `Budget` type but is not configurable via env.
 11. USD budget without a price schedule is an illusion of protection — cost
     is "unavailable", only token/request limits actually protect.
+12. Benchmark runner sets a fallback `DEEPFORGE_BUDGET_TOKENS=999999999`
+    neutralizer when a task JSON lacks `maxTokens` (all current tasks set it,
+    so the stub is unused); cleanup together with the `BUDGET_REQUESTS`
+    channel in stage 3.2.
