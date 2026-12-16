@@ -28,7 +28,14 @@ export interface RuntimeState {
   version: 1;
   /** key = toolName + normalized args; value tracks consecutive identical results. */
   repeatCalls: Record<string, { count: number; resultHash: string }>;
-  totals: { requests: number; promptTokens: number; completionTokens: number; cachedTokens: number; toolCalls: number; costUsd: number };
+  totals: {
+    requests: number; promptTokens: number; completionTokens: number; cachedTokens: number; toolCalls: number;
+    /** null = unknown, never 0 (ADR-008). */
+    costUsd: number | null;
+    costUnknown?: boolean;
+    requestsWithoutCostEstimate?: number;
+    requestsWithoutUsage?: number;
+  };
   updatedAt: string;
 }
 
@@ -36,7 +43,10 @@ export function emptyRuntimeState(): RuntimeState {
   return {
     version: 1,
     repeatCalls: {},
-    totals: { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, toolCalls: 0, costUsd: 0 },
+    totals: {
+      requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, toolCalls: 0,
+      costUsd: 0, costUnknown: false, requestsWithoutCostEstimate: 0, requestsWithoutUsage: 0
+    },
     updatedAt: new Date().toISOString()
   };
 }

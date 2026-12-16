@@ -7,6 +7,7 @@ import type {
   AgentStatus,
   ApprovalAnswer,
   Budget,
+  BudgetReport,
   ChatMessage,
   CompletionRequest,
   CompletionResult,
@@ -67,16 +68,35 @@ interface Totals {
   completionTokens: number;
   cachedTokens: number;
   toolCalls: number;
-  costUsd: number;
+  /** null = unknown, never 0 (ADR-008). */
+  costUsd: number | null;
+  costUnknown: boolean;
+  requestsWithoutCostEstimate: number;
+  requestsWithoutUsage: number;
 }
 
 export class Agent {
+  private budgetReport: BudgetReport;
+
   constructor(
     private readonly provider: ProviderLike,
     private readonly store: SessionStore,
     private readonly tools: Tool[],
     private readonly options: AgentOptions
-  ) {}
+  ) {
+    this.budgetReport = this.buildBudgetReport({
+      requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, toolCalls: 0,
+      costUsd: options.costEstimator ? 0 : null,
+      costUnknown: !options.costEstimator,
+      requestsWithoutCostEstimate: 0,
+      requestsWithoutUsage: 0
+    });
+  }
+
+  /** Current budget snapshot for this session; unknown cost is null, never 0. */
+  getBudgetReport(): BudgetReport {
+    return { ...this.budgetReport, warnings: [...this.budgetReport.warnings] };
+  }
 
   async run(task: string | undefined, sessionId: string, resume = false, signal?: AbortSignal): Promise<AgentResult> {
     const messages = await this.initialMessages(task, sessionId, resume);
@@ -96,18 +116,26 @@ export class Agent {
         toolCallsUsed: 0
       };
     }
+    const persistedCost = typeof state.totals.costUsd === "number" ? state.totals.costUsd : 0;
+    const persistedCostUnknown = state.totals.costUnknown === true || state.totals.costUsd === null;
+    const costUnknown = persistedCostUnknown || !this.options.costEstimator;
     const totals: Totals = {
       requests: state.totals.requests,
       promptTokens: state.totals.promptTokens,
       completionTokens: state.totals.completionTokens,
       cachedTokens: state.totals.cachedTokens,
       toolCalls: state.totals.toolCalls,
-      costUsd: state.totals.costUsd
+      costUsd: costUnknown ? null : persistedCost,
+      costUnknown,
+      requestsWithoutCostEstimate: state.totals.requestsWithoutCostEstimate ?? 0,
+      requestsWithoutUsage: state.totals.requestsWithoutUsage ?? 0
     };
+    this.updateBudgetReport(totals);
     let mutatingToolUsed = false;
 
     const persistState = async () => {
       state.totals = { ...totals };
+      this.updateBudgetReport(totals);
       await this.store.saveRuntimeState(sessionId, state);
     };
 
@@ -130,7 +158,15 @@ export class Agent {
       if (signal?.aborted) return finish("cancelled", "Cancelled by user (Ctrl+C). Session state preserved.", turn);
 
       const budgetStatus = this.checkBudget(totals);
-      if (budgetStatus) return finish(budgetStatus, this.budgetMessage(totals), turn);
+      if (budgetStatus) {
+        await trace?.append("budget.exceeded", {
+          reason: budgetStatus,
+          requestsUsed: totals.requests,
+          tokensUsed: totals.promptTokens + totals.completionTokens,
+          costUsd: totals.costUnknown ? null : totals.costUsd
+        });
+        return finish("budget_exceeded", this.budgetMessage(totals), turn);
+      }
 
       const bounded = this.enforceHistoryLimit(messages);
       if (bounded.compacted) {
@@ -170,14 +206,38 @@ export class Agent {
       }
 
       totals.requests++;
+      let costUnknownReason: string | undefined;
       if (result.usage) {
-        totals.promptTokens += result.usage.promptTokens ?? 0;
-        totals.completionTokens += result.usage.completionTokens ?? 0;
-        totals.cachedTokens += result.usage.cachedPromptTokens ?? 0;
+        if (result.usage.promptTokens !== undefined) totals.promptTokens += result.usage.promptTokens;
+        if (result.usage.completionTokens !== undefined) totals.completionTokens += result.usage.completionTokens;
+        if (result.usage.cachedPromptTokens !== undefined) totals.cachedTokens += result.usage.cachedPromptTokens;
+        if (result.usage.promptTokens === undefined || result.usage.completionTokens === undefined) {
+          totals.requestsWithoutUsage++;
+        }
         const cost = this.options.costEstimator?.(result.usage, result.model);
-        if (cost !== undefined) totals.costUsd += cost;
+        if (typeof cost === "number" && Number.isFinite(cost)) {
+          if (!totals.costUnknown && totals.costUsd !== null) totals.costUsd += cost;
+        } else {
+          costUnknownReason = this.options.costEstimator ? "cost_unavailable" : "no_cost_estimator";
+        }
         await this.store.saveUsage(sessionId, result.usage, result.model, result.latencyMs);
+      } else {
+        // No provider usage: the request still counts, tokens are unknown.
+        totals.requestsWithoutUsage++;
+        costUnknownReason = "missing_usage";
       }
+      if (costUnknownReason) {
+        totals.costUnknown = true;
+        totals.costUsd = null;
+        totals.requestsWithoutCostEstimate++;
+        await trace?.append("budget.cost_unknown", {
+          turn,
+          model: result.model,
+          reason: costUnknownReason,
+          requestsWithoutCostEstimate: totals.requestsWithoutCostEstimate
+        });
+      }
+      this.updateBudgetReport(totals);
 
       messages.push(result.message);
       await this.store.saveMessage(sessionId, result.message);
@@ -383,18 +443,46 @@ export class Agent {
     return message;
   }
 
-  private checkBudget(totals: Totals): AgentStatus | undefined {
+  private checkBudget(totals: Totals): "maxTotalTokens" | "maxRequests" | "maxCostUsd" | undefined {
     const b = this.options.budget;
-    if (!b) return undefined;
-    if (b.maxTotalTokens !== undefined && totals.promptTokens + totals.completionTokens >= b.maxTotalTokens) return "budget_exceeded";
-    if (b.maxRequests !== undefined && totals.requests >= b.maxRequests) return "budget_exceeded";
-    if (b.maxCostUsd !== undefined && totals.costUsd >= b.maxCostUsd) return "budget_exceeded";
+    if (b.maxTotalTokens !== undefined && totals.promptTokens + totals.completionTokens >= b.maxTotalTokens) return "maxTotalTokens";
+    if (b.maxRequests !== undefined && totals.requests >= b.maxRequests) return "maxRequests";
+    // Unknown cost is not compared as 0: the USD limit cannot be enforced
+    // until a cost estimate exists (ADR-008, rely on token/request/turn limits).
+    if (b.maxCostUsd !== undefined && !totals.costUnknown && totals.costUsd !== null && totals.costUsd >= b.maxCostUsd) return "maxCostUsd";
     return undefined;
+  }
+
+  private updateBudgetReport(totals: Totals): void {
+    this.budgetReport = this.buildBudgetReport(totals);
+  }
+
+  private buildBudgetReport(totals: Totals): BudgetReport {
+    const warnings: string[] = [];
+    if (totals.requestsWithoutCostEstimate > 0) {
+      warnings.push(`cost tracking unknown: ${totals.requestsWithoutCostEstimate} request(s) had no cost estimate`);
+    } else if (totals.costUnknown) {
+      warnings.push("cost tracking unknown: no cost estimator (price schedule) configured");
+    }
+    if (totals.requestsWithoutUsage > 0) {
+      warnings.push(`provider usage missing on ${totals.requestsWithoutUsage} request(s); token accounting is incomplete`);
+    }
+    if (this.options.budget.maxCostUsd !== undefined && totals.costUnknown) {
+      warnings.push("USD budget cannot be enforced while cost is unknown; token/request/turn limits remain active");
+    }
+    return {
+      requestsUsed: totals.requests,
+      tokensUsed: totals.promptTokens + totals.completionTokens,
+      costUsd: totals.costUnknown ? null : totals.costUsd,
+      costTracking: totals.costUnknown ? "unknown" : "known",
+      warnings
+    };
   }
 
   private budgetMessage(totals: Totals): string {
     const parts = [`requests=${totals.requests}`, `tokens=${totals.promptTokens + totals.completionTokens}`];
-    if (totals.costUsd > 0) parts.push(`cost=$${totals.costUsd.toFixed(4)}`);
+    if (totals.costUnknown) parts.push("cost=unknown");
+    else if (totals.costUsd !== null && totals.costUsd > 0) parts.push(`cost=$${totals.costUsd.toFixed(4)}`);
     return `Budget limit reached (${parts.join(", ")}). Task is not verified as complete.`;
   }
 

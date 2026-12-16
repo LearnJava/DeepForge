@@ -2,14 +2,14 @@
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
 **phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage Review ещё не запускался — Stage 3 не реализован).
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **112 automated tests pass.**
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **121 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **112/112 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **121/121 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -35,8 +35,10 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Tests
 
-✅ **112 tests**: provider, agent, loop detection, hardening, permissions,
-session-store+lock, tools, usage/budget, trace (6: `tests/trace.test.ts`) + 6 real-process integration tests
+✅ **121 tests**: provider, agent, loop detection, hardening, permissions,
+session-store+lock, tools, usage/budget (7) + budget fail-closed (9:
+`tests/budget.test.ts`) + trace (6: `tests/trace.test.ts`) + 6 real-process
+integration tests
 (`tests/process/process.test.ts`) + 33 benchmark harness tests
 (`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
 calibration/isolation/probe/reReadRatio (9) + clone-URL resolve (7) +
@@ -84,7 +86,53 @@ probes; report written to temp dir).
 - Нет.
 
 #### Следующий шаг
-- 3.2 Финансовый контроль fail-closed (`fix/budget-fail-closed`).
+- 3.3 TaskState + Evidence (`feat/stage3-task-state`).
+
+### 3.2 Финансовый контроль fail-closed — done (2026-12-16)
+
+#### Что сделано
+- `src/runtime/agent.ts`: при отсутствии `costEstimator` или его `undefined`
+  стоимость помечается unknown (`costUsd: null`, `costUnknown: true`),
+  счётчик `requestsWithoutCostEstimate` инкрементируется, в трейс идёт
+  `budget.cost_unknown` (`no_cost_estimator` / `cost_unavailable`).
+  `checkBudget` не сравнивает unknown cost с 0; token/request-лимиты
+  продолжают действовать; при превышении — `budget.exceeded` в трейсе.
+  Добавлен `getBudgetReport(): BudgetReport` (`requestsUsed`, `tokensUsed`,
+  `costUsd: number|null`, `costTracking: "known"|"unknown"`, `warnings[]`).
+- Отсутствующий `usage` провайдера: запрос считается в `requests`, токены не
+  добавляются как 0, `requestsWithoutUsage++`, стоимость unknown
+  (`missing_usage`, estimator не вызывается), в отчёте
+  `warnings` о неполном token accounting; персистится в `.state.json`.
+- `src/config.ts`: `DEEPFORGE_BUDGET_REQUESTS` → `budget.maxRequests`,
+  `DEEPFORGE_REQUIRE_PRICE_FOR_USD` (bool, дефолт true) →
+  `budget.requirePriceForUsd`; старые конфиги без новых env читаются.
+- `src/types.ts`: `Budget.requirePriceForUsd`, `BudgetReport`.
+- `src/cli.ts`: `doctor` завершается ошибкой (exit 2), если задан
+  `maxCostUsd` и нет пригодного прайса для модели при `requirePriceForUsd`
+  (дефолт); при явном opt-out — warning и выход 0; `runAgent` при opt-out
+  пишет warning в stderr, трейс `budget.cost_unknown` эмитит агент.
+- `src/storage/session-store.ts`: обратно совместимое расширение
+  `RuntimeState.totals` (`costUsd: number|null`, `costUnknown`,
+  `requestsWithoutCostEstimate`, `requestsWithoutUsage`), старые state-файлы
+  нормализуются в агенте.
+- `tests/budget.test.ts`: 8 обязательных тестов задачи + 1 на новые env и
+  doctor opt-out. Документация: `docs/TEST_COVERAGE_MAP.md`, `.env.example`,
+  `README.md`.
+
+#### Тестирование
+- `npm test` → 121/121 pass.
+- `npm run typecheck` → зелёный; `npm run build` → зелёный.
+
+#### Live-прогон
+- Не выполнялся: не требуется для unit/integration-приёмки 3.2 (live-бенчмарк
+  не запускался, лимит токенов не расходовался).
+
+#### Открытые вопросы / блокеры
+- Нет. Вне scope остался runner-нейтрализатор бюджетов (known issue #12);
+  канал `DEEPFORGE_BUDGET_REQUESTS` теперь доступен.
+
+#### Следующий шаг
+- 3.3 TaskState + Evidence (`feat/stage3-task-state`).
 
 ## Known issues
 
@@ -102,18 +150,19 @@ probes; report written to temp dir).
 7. `enforceHistoryLimit` has a silent `chosen<0` branch without a marker.
 8. `mutatingToolUsed` is not persisted in RuntimeState (verification snapshot
    may be skipped after resume).
-9. Missing provider `usage` is treated as `0` via `usage ?? 0` — token budget
-   can be under-counted (fail-open).
-10. `maxRequests` budget exists in `Budget` type but is not configurable via env.
-11. USD budget without a price schedule is an illusion of protection — cost
-    is "unavailable", only token/request limits actually protect.
 12. Benchmark runner sets a fallback `DEEPFORGE_BUDGET_TOKENS=999999999`
-    neutralizer when a task JSON lacks `maxTokens`; cleanup together with
-    the `BUDGET_REQUESTS` channel in stage 3.2.
+    neutralizer when a task JSON lacks `maxTokens` (all current tasks define
+    `maxTokens`); `DEEPFORGE_BUDGET_REQUESTS` channel now exists in config,
+    runner cleanup remains separate.
 13. `scripts/benchmark.ts` does not persist `*.bench-events.jsonl` per run
     (only patches and hard-task transcripts), so raw event-logs are lost once
     the temp workspace is deleted (`run-2` baseline artifacts). Fix in a
     separate task; regenerating requires a re-run.
+
+Fixed during 3.2 (not known issues): missing provider `usage` treated as 0
+(now unknown, `requestsWithoutUsage`); `maxRequests` not configurable
+(`DEEPFORGE_BUDGET_REQUESTS`); USD budget without price schedule fail-open
+in doctor (now fail-closed, opt-out warns + `budget.cost_unknown`).
 
 Fixed during 0.3.1/0.4-prep (not known issues): clone-URL host duplication
 (`resolveCloneUrl()`), child cwd vs tsx-entry (`cwd: repoRoot`), vacuous

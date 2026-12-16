@@ -55,7 +55,8 @@ Environment:
   DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, DEEPSEEK_MODEL
   DEEPFORGE_WORKSPACE, DEEPFORGE_MAX_TURNS
   DEEPFORGE_PERMISSION_{READ,WRITE,EXECUTE,DESTRUCTIVE,NETWORK}=deny|ask|allow|session
-  DEEPFORGE_BUDGET_USD, DEEPFORGE_BUDGET_TOKENS
+  DEEPFORGE_BUDGET_USD, DEEPFORGE_BUDGET_TOKENS, DEEPFORGE_BUDGET_REQUESTS
+  DEEPFORGE_REQUIRE_PRICE_FOR_USD (default true)
   DEEPFORGE_TRACE_ENABLED (default true)
   Headless/process mode (see docs/PROCESS_CONTROL.md):
   DEEPFORGE_TASK, DEEPFORGE_SESSION_ID, DEEPFORGE_COMMAND=run|resume,
@@ -164,6 +165,11 @@ async function runAgent(config: ReturnType<typeof loadConfig>, store: SessionSto
     eventLog?.emit("session_started", { pid: process.pid, model: config.model, workspace: config.workspace });
     eventLog?.emit("task_started", { task: task ?? "(resume)", resume });
     const schedules = await loadPriceSchedules(config.priceSchedulePath);
+    if (config.budget.maxCostUsd !== undefined && !findSchedule(schedules, config.model)) {
+      if (config.budget.requirePriceForUsd === false) {
+        console.warn(`[budget] WARNING: USD budget $${config.budget.maxCostUsd} has no price schedule for model "${config.model}"; cost is unknown, token/request/turn limits remain active.`);
+      }
+    }
     const agent = createAgent(config, store, async (name, category, description, preview) => {
       eventLog?.emit("approval_required", { tool: name, category });
       return askApproval(name, category, description, preview);
@@ -226,6 +232,20 @@ async function cmdDoctor(config: ReturnType<typeof loadConfig>): Promise<void> {
     console.log("Session storage: writable");
   } catch {
     console.log("Session storage: NOT writable");
+  }
+  console.log(`Budget: ${JSON.stringify(config.budget)}`);
+  if (config.budget.maxCostUsd !== undefined) {
+    const schedules = await loadPriceSchedules(config.priceSchedulePath);
+    const price = findSchedule(schedules, config.model);
+    console.log(`Price schedule: ${price ? `${price.id} (model ${config.model || "?"})` : "none for the configured model"}`);
+    if (!price) {
+      const detail = `USD budget $${config.budget.maxCostUsd} cannot be enforced without a price schedule for model "${config.model || "(unset)"}".`;
+      if (config.budget.requirePriceForUsd === false) {
+        console.warn(`WARNING: ${detail} Token/request/turn limits remain active.`);
+      } else {
+        throw new Error(`${detail} Set DEEPFORGE_PRICE_SCHEDULE or DEEPFORGE_REQUIRE_PRICE_FOR_USD=false to opt out.`);
+      }
+    }
   }
   if (config.apiKey && config.model) {
     process.stdout.write("DeepSeek API: checking...");

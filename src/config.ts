@@ -24,6 +24,8 @@ const schema = z.object({
   DEEPFORGE_TRACE_ENABLED: z.string().default("true"),
   DEEPFORGE_BUDGET_USD: z.coerce.number().positive().optional(),
   DEEPFORGE_BUDGET_TOKENS: z.coerce.number().int().positive().optional(),
+  DEEPFORGE_BUDGET_REQUESTS: z.coerce.number().int().positive().optional(),
+  DEEPFORGE_REQUIRE_PRICE_FOR_USD: z.string().default("true"),
   DEEPFORGE_PERMISSION_READ: policySchema.default("allow"),
   DEEPFORGE_PERMISSION_WRITE: policySchema.default("ask"),
   DEEPFORGE_PERMISSION_EXECUTE: policySchema.default("ask"),
@@ -59,6 +61,10 @@ function parsePolicyEnv(env: Record<string, string | undefined>): PermissionConf
     if (raw) policies[category] = raw as PermissionPolicy;
   }
   return { policies, toolPolicies: {} };
+}
+
+function parseBool(raw: string): boolean {
+  return !/^(false|0|off|no)$/i.test(raw.trim());
 }
 
 /**
@@ -104,14 +110,16 @@ export function loadConfig(cwd = process.cwd()): AppConfig {
     maxHistoryChars: env.DEEPFORGE_MAX_HISTORY_CHARS,
     budget: {
       ...(env.DEEPFORGE_BUDGET_USD !== undefined ? { maxCostUsd: env.DEEPFORGE_BUDGET_USD } : {}),
-      ...(env.DEEPFORGE_BUDGET_TOKENS !== undefined ? { maxTotalTokens: env.DEEPFORGE_BUDGET_TOKENS } : {})
+      ...(env.DEEPFORGE_BUDGET_TOKENS !== undefined ? { maxTotalTokens: env.DEEPFORGE_BUDGET_TOKENS } : {}),
+      ...(env.DEEPFORGE_BUDGET_REQUESTS !== undefined ? { maxRequests: env.DEEPFORGE_BUDGET_REQUESTS } : {}),
+      requirePriceForUsd: parseBool(env.DEEPFORGE_REQUIRE_PRICE_FOR_USD)
     },
     permissions: parsePolicyEnv(env as unknown as Record<string, string | undefined>),
     priceSchedulePath: env.DEEPFORGE_PRICE_SCHEDULE
       ? path.resolve(cwd, env.DEEPFORGE_PRICE_SCHEDULE)
       : "",
     trace: {
-      enabled: !/^(false|0|off|no)$/i.test(env.DEEPFORGE_TRACE_ENABLED.trim())
+      enabled: parseBool(env.DEEPFORGE_TRACE_ENABLED)
     }
   };
 }
