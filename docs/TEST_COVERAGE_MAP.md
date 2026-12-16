@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 151 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 156 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -28,8 +28,8 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 151 tot
   tool_calls за ход → по tool-сообщению на каждый; maxTurns →
   max_turns_reached; provider failure → failed; deny через askUser →
   продолжение.
-- Не защищено: **`enforceHistoryLimit`** (компактизация истории, включая
-  тихую ветку `chosen<0` без маркера); **`checkBudget`** при absent
+- Не защищено: structured compaction (покрыто `tests/compaction.test.ts`);
+  **`checkBudget`** при absent
   costEstimator и `usage ?? 0`; onEvent-хук (эмитится, но не ассертится);
   verification snapshot (git diff в ответе); awaiting_approval;
   maxToolCallsPerTurn overflow-ветка.
@@ -168,7 +168,7 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 151 tot
   эмитит `context.built` с размерами слоёв и dropped; env контекста
   парсятся с дефолтами.
 - Не защищено: пересборка контекста на каждом ходу, интеграция L4 recent
-  из живой истории, структурная компакция (3.8).
+  из живой истории; структурная компакция покрыта `tests/compaction.test.ts`.
 
 ## tests/file-cache.test.ts (3 tests)
 - Тестируемые src-модули: `src/context/file-cache.ts` (`FileCache`,
@@ -182,6 +182,21 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 151 tot
   не кэшируются; инвалидация при внешних изменениях через `run_command`;
   межпроцессный resume (кэш session-only, in-memory); потребитель
   «не прогресс» — детектор 5.1/5.2.
+
+## tests/compaction.test.ts (5 tests)
+- Тестируемые src-модули: `src/context/compaction.ts` (`compactHistory`,
+  `estimateHistoryTokens`), `src/runtime/agent.ts` (триггеры по порогу и
+  resume, замена истории ContextPack), `src/config.ts`
+  (`DEEPFORGE_CONTEXT_COMPACTION_THRESHOLD`).
+- Защищённое поведение: превышение порога токенов вызывает компакцию,
+  `context.compacted` эмитится с `dropped[]` и `messagesBefore/After`;
+  fail-closed anchor-валидация возвращает исходные сообщения и эмитит
+  `applied:false`/`error`; извлечение решений/гипотез/inspected/failed из
+  истории через Updater; resume-триггер принудительно компактит даже ниже
+  порога; парсинг порога из env.
+- Не защищено: полная матрица якорей 3.10, reconciliation TaskState vs
+  последние 20 сообщений, forced compaction hook (3.10); реальная
+  регенерация L5 моделью (сейчас детерминированная выжимка TaskState).
 
 ## tests/process/process.test.ts (6 tests)
 - Тестируемые src-модули: `cli.ts`, `sdk.ts` (`spawnDeepforge`),
