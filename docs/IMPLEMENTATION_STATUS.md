@@ -2,14 +2,14 @@
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
 **phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M, см. `benchmarks/reviews/stage-3/REPORT.md` и `docs/questions/S3-REVIEW.md`).
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **189 automated tests pass.**
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **197 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **189/189 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **197/197 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -37,6 +37,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 | `src/quality/diff-inspector.ts` | ✅ | Diff Inspector (4.1): unstaged+staged git diff, hunk parsing, in/out-of-scope сверка с changedFiles/планом, suspicious (500+ строк, forbidden paths), Evidence `diff` |
 | `src/quality/test-discovery.ts` | ✅ | Test Discovery (4.2): cargo workspace `-p`, npm test (node:test/vitest/jest), pytest, go test; команды + тестовые файлы, связь с changedFiles; не запускает |
 | `src/quality/test-runner.ts` | ✅ | Test Runner (4.3): запуск через PermissionGate (allow/ask/deny/session), timeout `DEEPFORGE_QUALITY_TEST_TIMEOUT_MS` (120000), capture stdout/stderr/exitCode/duration, TaskState testResults + Evidence, trace `test.run`; baseline в git worktree HEAD с cleanup; `run_command`-тесты в `Agent.run()` эмитят `test.run` |
+| `src/quality/failure-classifier.ts` | ✅ | Failure Classifier (4.4): фиксированная таксономия `test_failure \| compile_error \| infra_failure \| timeout \| flaky \| pre_existing`; эвристики по exit code/выводу/timedOut; flaky только pass после одного ретрая; pre_existing только с evidence baseline-прогона (`baseline:true` + `evidenceId`, совпадение класса и команды) |
 | `src/tools/index.ts` + tools/* | ✅ | 9 tools incl. `update_task_state`, schema validation, path/symlink protection |
 | `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
 | `src/usage/*` | ✅ | usage normalization, price schedules, cost ledger |
@@ -45,13 +46,13 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Tests
 
-✅ **189 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **197 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget (7) + budget fail-closed (9:
 `tests/budget.test.ts`) + trace (6: `tests/trace.test.ts`) + task-state
 (10: `tests/task-state.test.ts`) + scanner (6: `tests/scanner.test.ts`) +
 repo-map (3: `tests/repo-map.test.ts`) + context-builder (8:
 `tests/context-builder.test.ts`) + file-cache (3: `tests/file-cache.test.ts`) +
-compaction (17: `tests/compaction.test.ts`) + resume (6: `tests/resume.test.ts`) + diff-inspector (4: `tests/diff-inspector.test.ts`) + test-discovery (5: `tests/test-discovery.test.ts`) + test-runner (6: `tests/test-runner.test.ts`) + 6 real-process
+compaction (17: `tests/compaction.test.ts`) + resume (6: `tests/resume.test.ts`) + diff-inspector (4: `tests/diff-inspector.test.ts`) + test-discovery (5: `tests/test-discovery.test.ts`) + test-runner (6: `tests/test-runner.test.ts`) + failure-classifier (8: `tests/failure-classifier.test.ts`) + 6 real-process
 integration tests
 (`tests/process/process.test.ts`) + 33 benchmark harness tests
 (`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
@@ -77,7 +78,7 @@ probes; report written to temp dir).
 | `src/context/compaction.ts` (Stage 3.8) | ✅ done: structured compaction, anchor validation fail-closed, `context.compacted` with `dropped[]` |
 | `src/context/resume.ts` (Stage 3.9) | ✅ done: TaskState+Evidence resume ContextPack, `resume.mismatch`, write-ahead `tool.intent`, unconfirmed side effects, ruled-out guard |
 | Compaction test matrix (Stage 3.10) | ✅ done: 10 synthetic anchor sessions, reconciliation, forced hook (`benchmarks/compaction-recall/`) |
-| `src/quality` (Stage 4) | 🟡 4.1 done (diff-inspector); 4.2 done (test-discovery); 4.3 done (test-runner); 4.4–4.6 not started |
+| `src/quality` (Stage 4) | 🟡 4.1 done (diff-inspector); 4.2 done (test-discovery); 4.3 done (test-runner); 4.4 done (failure-classifier); 4.5–4.6 not started |
 | `src/progress` (Stage 5) | ❌ not started |
 | `src/intelligence`, LSP (Stage 6) | ❌ not started |
 | `src/memory`, project cache (Stage 7) | ❌ not started |
@@ -599,6 +600,42 @@ probes; report written to temp dir).
 
 #### Следующий шаг
 - 4.4 Failure Classifier (`feat/stage4-classifier`).
+
+### 4.4 Failure Classifier — done (2026-12-16)
+
+#### Что сделано
+- `src/quality/failure-classifier.ts`: `classifyFailure(result, { previousAttempt?, baseline? })`
+  возвращает `{ class, reason, baselineEvidenceId?, retried? }` или `null` для чистого pass.
+- Таксономия фиксирована: `FAILURE_CLASSES = test_failure | compile_error |
+  infra_failure | timeout | flaky | pre_existing`.
+- Эвристики: `timedOut`/timeout в error → `timeout`; `error[`/`error TS`/
+  could not compile → `compile_error`; import/build/ENOENT/EACCES/denied/
+  отсутствие exit code → `infra_failure`; FAILED/assert/AssertionError или
+  ненулевой exit code → `test_failure`; pass после единственной предыдущей
+  неудачной попытки → `flaky` (`retried: true`).
+- `pre_existing` выставляется только при наличии baseline-прогона с
+  `baseline: true`, непустым `evidenceId`, совпадающими командой и классом
+  отказа; evidence id возвращается явно в `baselineEvidenceId` и `reason`,
+  молчаливого `pre_existing` нет.
+- Модуль пока библиотечный: вызывается напрямую/из 4.5 (completion gate);
+  `Agent.run()` его не вызывает, т.к. scope 4.4 — только файл классификатора.
+
+#### Тестирование
+- `npm test` → 197/197 pass (новые `tests/failure-classifier.test.ts`: 8
+  тестов — по тесту на каждый класс, `pre-existing requires baseline
+  evidence`, фиксированность таксономии).
+- `npm run typecheck` → зелёный; `npm run build` → зелёный.
+
+#### Live-прогон
+- Не выполнялся: не требуется для unit-приёмки 4.4; live-бенчмарк не
+  запускался, токены не расходовались.
+
+#### Открытые вопросы / блокеры
+- Нет. Автоматический retry тестов и интеграция классификатора в
+  `completion-verifier` — в 4.5.
+
+#### Следующий шаг
+- 4.5 Completion Verifier + гейт (`feat/stage4-completion-gate`).
 
 ## Known issues
 
