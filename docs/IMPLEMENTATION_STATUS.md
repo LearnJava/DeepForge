@@ -1,15 +1,15 @@
 # DeepForge — Implementation Status
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
-**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage Review ещё не запускался — Stage 3 в процессе: 3.1–3.6 done).
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **148 automated tests pass.**
+**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage Review ещё не запускался — Stage 3 в процессе: 3.1–3.7 done).
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **151 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **148/148 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **151/151 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -31,6 +31,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 | `src/context/scanner.ts` | ✅ | Workspace Scanner (3.4): ignore rules, binary/large detection, language+manifest stats, limits, content-hash cache |
 | `src/context/repo-map.ts` | ✅ | Repository Map (3.5): text map ≤2000 tokens (tree, entry points, manifests, key dirs, languages), session cache invalidated by scanner input hash |
 | `src/context/{types,budgeter,builder}.ts` | ✅ | Context Builder L0–L5 + Budgeter (3.6): priority budgets, layer truncation with marker, `formatAsMessages`, wired into `Agent.run()` |
+| `src/context/file-cache.ts` | ✅ | Session file read cache (3.7): content-hash hits, `file.cache_hit`, invalidation on write/patch, wired into `Agent` read_file dispatch |
 | `src/tools/index.ts` + tools/* | ✅ | 9 tools incl. `update_task_state`, schema validation, path/symlink protection |
 | `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
 | `src/usage/*` | ✅ | usage normalization, price schedules, cost ledger |
@@ -39,12 +40,12 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Tests
 
-✅ **148 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **151 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget (7) + budget fail-closed (9:
 `tests/budget.test.ts`) + trace (6: `tests/trace.test.ts`) + task-state
 (10: `tests/task-state.test.ts`) + scanner (6: `tests/scanner.test.ts`) +
 repo-map (3: `tests/repo-map.test.ts`) + context-builder (8:
-`tests/context-builder.test.ts`) + 6 real-process
+`tests/context-builder.test.ts`) + file-cache (3: `tests/file-cache.test.ts`) + 6 real-process
 integration tests
 (`tests/process/process.test.ts`) + 33 benchmark harness tests
 (`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
@@ -66,7 +67,8 @@ probes; report written to temp dir).
 | `src/context/scanner.ts` (Stage 3.4) | ✅ done: workspace scan, ignore rules, limits, content-hash cache, Rust workspace manifests |
 | `src/context/repo-map.ts` (Stage 3.5) | ✅ done: repo map text, entry points, token budget, session cache by scanner input hash |
 | `src/context/{types,budgeter,builder}.ts` (Stage 3.6) | ✅ done: L0–L5 context pack, priority budgeter, message formatting, `context.built` |
-| `src/context` (Stage 3.7+) | ❌ not started |
+| `src/context/file-cache.ts` (Stage 3.7) | ✅ done: session read cache by content hash, `file.cache_hit`, invalidation on write/patch |
+| `src/context` (Stage 3.8+) | ❌ not started |
 | `src/quality` (Stage 4) | ❌ not started |
 | `src/progress` (Stage 5) | ❌ not started |
 | `src/intelligence`, LSP (Stage 6) | ❌ not started |
@@ -298,6 +300,39 @@ probes; report written to temp dir).
 
 #### Следующий шаг
 - 3.7 Внутрисессионный кэш чтения (`feat/stage3-file-cache`).
+
+### 3.7 Внутрисессионный кэш чтения — done (2026-12-16)
+
+#### Что сделано
+- `src/context/file-cache.ts`: `FileCache` (`Map<path, {hash, content, summary, readAt}>`),
+  `get(path, hash)` — hit только при совпадении content-hash, `set`, `invalidate`,
+  `clear`, `has`, `size`; `hashContent` (sha256).
+- `src/runtime/agent.ts`: кэш на инстансе агента (session-only, in-memory).
+  В `dispatchTool` для полного `read_file` (без offset/limit, не sensitive,
+  не binary, в пределах maxFileBytes) читается hash файла: при совпадении —
+  содержимое из кэша без вызова инструмента, событие трейса `file.cache_hit`
+  (`path`, `hash`, `summary`, `progress: false`), автозаполнение TaskState
+  пропускается (чтение не считается прогрессом). После успешного `write_file`
+  или `apply_patch` затронутые пути инвалидируются.
+- `tests/file-cache.test.ts`: 3 обязательных теста (`hit on unchanged hash`,
+  `invalidate on write`, `miss on changed hash`), включая интеграционный
+  прогон через `Agent.run()` с `createDefaultTools()`.
+
+#### Тестирование
+- `npm test` → 151/151 pass.
+- `npm run typecheck` → зелёный; `npm run build` → зелёный.
+
+#### Live-прогон
+- Не выполнялся: не требуется для unit/integration-приёмки 3.7 (live-бенчмарк
+  не запускался, лимит токенов не расходовался).
+
+#### Открытые вопросы / блокеры
+- Нет. Ranged-чтения и `search_text` не кэшируются; внешние изменения через
+  `run_command` кэш не инвалидируют (при следующем `read_file` hash меняется →
+  miss). Потребитель «не прогресс» — Stage 5.1/5.2.
+
+#### Следующий шаг
+- 3.8 Structured Compaction (`feat/stage3-compaction`).
 
 ## Known issues
 
