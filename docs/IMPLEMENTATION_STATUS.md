@@ -2,14 +2,14 @@
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
 **phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED; Stage 4: 4.1–4.6 done; S4-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M, см. `benchmarks/reviews/stage-3/REPORT.md`, `benchmarks/reviews/stage-4/REPORT.md`, `docs/questions/S3-REVIEW.md`, `docs/questions/S4-REVIEW.md`).
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **220 automated tests pass.**
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **228 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **220/220 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **228/228 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -41,6 +41,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 | `src/quality/completion-verifier.ts` | ✅ | Completion Verifier + гейт (4.5): criteria proven с резолвящимися evidenceIds, последний релевантный тест pass / явный waiver / pre_existing с baseline evidence, out-of-scope diff, blocked plan без объяснения; user-feedback, `completion.checked`, лимит retry → `not_completed` |
 | `src/quality/policy.ts` | ✅ | Side-Effect Policy (4.6): forbiddenPaths (дефолт `[".git",".env"]`), allowedPaths/allowedCommands (exact/glob), проверка write_file/apply_patch/run_command перед permission gate, блок + trace `policy.violation` в `Agent.run()` |
 | `src/progress/tracker.ts` | ✅ | Progress Tracker (5.1): сигналы прогресса (новые inspectedFiles/verifiedFacts, resolved hypothesis, plan completed, test result change, diff change), formula score, stall по steps/tokens, trace `progress.updated` (score per turn) + `progress.stalled`, wired в `Agent.run()` |
+| `src/progress/loop-detection.ts` | ✅ | Semantic Loop Detection (5.2): пять типов (identical, semantic similarity ≥ threshold, revisit unchanged file > max, A-B-A-B alternation в окне, search loop), `LoopDetectionResult`, trace `loop.detected`, wired в `Agent.run()` |
 | `src/tools/index.ts` + tools/* | ✅ | 9 tools incl. `update_task_state`, schema validation, path/symlink protection |
 | `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
 | `src/usage/*` | ✅ | usage normalization, price schedules, cost ledger |
@@ -49,14 +50,15 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Tests
 
-✅ **220 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **228 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget (7) + budget fail-closed (9:
 `tests/budget.test.ts`) + trace (6: `tests/trace.test.ts`) + task-state
 (10: `tests/task-state.test.ts`) + scanner (6: `tests/scanner.test.ts`) +
 repo-map (3: `tests/repo-map.test.ts`) + context-builder (8:
 `tests/context-builder.test.ts`) + file-cache (3: `tests/file-cache.test.ts`) +
 compaction (17: `tests/compaction.test.ts`) + resume (6: `tests/resume.test.ts`) + diff-inspector (4: `tests/diff-inspector.test.ts`) + test-discovery (5: `tests/test-discovery.test.ts`) + test-runner (6: `tests/test-runner.test.ts`) + failure-classifier (8: `tests/failure-classifier.test.ts`) + completion-verifier (10: `tests/completion-verifier.test.ts`) + policy (6: `tests/policy.test.ts`) + progress-tracker (7:
-`tests/progress-tracker.test.ts`) + 6 real-process
+`tests/progress-tracker.test.ts`) + loop-detection (8:
+`tests/loop-detection.test.ts`) + 6 real-process
 integration tests
 (`tests/process/process.test.ts`) + 33 benchmark harness tests
 (`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
@@ -83,7 +85,7 @@ probes; report written to temp dir).
 | `src/context/resume.ts` (Stage 3.9) | ✅ done: TaskState+Evidence resume ContextPack, `resume.mismatch`, write-ahead `tool.intent`, unconfirmed side effects, ruled-out guard |
 | Compaction test matrix (Stage 3.10) | ✅ done: 10 synthetic anchor sessions, reconciliation, forced hook (`benchmarks/compaction-recall/`) |
 | `src/quality` (Stage 4) | 🟡 4.1 done (diff-inspector); 4.2 done (test-discovery); 4.3 done (test-runner); 4.4 done (failure-classifier); 4.5 done (completion-verifier); 4.6 done (policy); S4-REVIEW BLOCKED (без live L3, бюджет 9.7M/10M) |
-| `src/progress` (Stage 5) | 🟡 5.1 done (progress tracker); 5.2–5.3, S5-REVIEW not started |
+| `src/progress` (Stage 5) | 🟡 5.1 done (progress tracker); 5.2 done (semantic loop detection); 5.3, S5-REVIEW not started |
 | `src/intelligence`, LSP (Stage 6) | ❌ not started |
 | `src/memory`, project cache (Stage 7) | ❌ not started |
 | Benchmark harness (phase 0.3) | ✅ harness done |
@@ -799,6 +801,48 @@ probes; report written to temp dir).
 
 #### Следующий шаг
 - 5.2 Semantic Loop Detection (`feat/stage5-loop-detection`).
+
+### 5.2 Semantic Loop Detection — done (2026-12-16)
+
+#### Что сделано
+- `src/progress/loop-detection.ts`: `LoopDetector` и
+  `LoopDetectionResult { type, confidence, evidence, suggestedStrategy }`.
+  Пять типов: `identical` (тот же вызов и результат ≥ repeatLimit; существующий
+  persisted repeat-guard в `Agent.dispatchTool` сохранён), `semantic`
+  (нормализация пути/ключевых слов запроса/диапазонов, token-overlap +
+  Levenshtein ≥ `similarityThreshold`, без embeddings; для `read_file` —
+  только пересекающиеся диапазоны), `revisit` (файл прочитан >
+  `maxRevisitCount` раз с неизменным content-hash, смена hash сбрасывает
+  счётчик, опора на кэш 3.7/TaskState hash), `alternation` (A-B-A-B в
+  скользящем окне `loopWindow`), `search_loop` (разные запросы с 0 новых
+  файлов или совпадающим hash результата).
+- `src/runtime/agent.ts`: детектор создаётся при `progress.enabled` и получает
+  наблюдение по каждому исполненному tool call; найденный цикл пишет trace
+  `loop.detected` с `type`, `confidence`, `evidence`, `suggestedStrategy`.
+  Интервенции/смена стратегии не выполняются (5.3).
+- `src/config.ts`: `DEEPFORGE_PROGRESS_LOOP_WINDOW` (6),
+  `DEEPFORGE_PROGRESS_SIMILARITY_THRESHOLD` (0.8),
+  `DEEPFORGE_PROGRESS_MAX_REVISIT_COUNT` (3) → `config.progress`.
+- `tests/loop-detection.test.ts` (8 тестов): по тесту на каждый тип,
+  `legitimate re-read after change not flagged`,
+  `parameter drift on genuinely different ranges not false-positive`,
+  интеграция `Agent.run()` с trace `loop.detected`.
+- `tests/progress-tracker.test.ts`: расширены ожидания `config.progress`
+  новыми ключами 5.2.
+
+#### Тестирование
+- `npm test` → 228/228 pass.
+- `npm run typecheck` → зелёный; `npm run build` → зелёный.
+
+#### Live-прогон
+- Не выполнялся: не требуется для unit/integration-приёмки 5.2;
+  live-бенчмарк не запускался, токены не расходовались.
+
+#### Открытые вопросы / блокеры
+- Нет. Доставка `suggestedStrategy` в действие — 5.3.
+
+#### Следующий шаг
+- 5.3 Next Action Controller (`feat/stage5-controller`).
 
 ## Known issues
 

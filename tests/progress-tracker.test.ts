@@ -165,32 +165,50 @@ test("loads progress config from env with defaults", () => {
   const saved = {
     enabled: process.env.DEEPFORGE_PROGRESS_ENABLED,
     steps: process.env.DEEPFORGE_PROGRESS_MAX_STEPS_WITHOUT_PROGRESS,
-    tokens: process.env.DEEPFORGE_PROGRESS_MAX_TOKENS_WITHOUT_PROGRESS
+    tokens: process.env.DEEPFORGE_PROGRESS_MAX_TOKENS_WITHOUT_PROGRESS,
+    loopWindow: process.env.DEEPFORGE_PROGRESS_LOOP_WINDOW,
+    similarity: process.env.DEEPFORGE_PROGRESS_SIMILARITY_THRESHOLD,
+    revisit: process.env.DEEPFORGE_PROGRESS_MAX_REVISIT_COUNT
   };
   try {
     delete process.env.DEEPFORGE_PROGRESS_ENABLED;
     delete process.env.DEEPFORGE_PROGRESS_MAX_STEPS_WITHOUT_PROGRESS;
     delete process.env.DEEPFORGE_PROGRESS_MAX_TOKENS_WITHOUT_PROGRESS;
+    delete process.env.DEEPFORGE_PROGRESS_LOOP_WINDOW;
+    delete process.env.DEEPFORGE_PROGRESS_SIMILARITY_THRESHOLD;
+    delete process.env.DEEPFORGE_PROGRESS_MAX_REVISIT_COUNT;
     const defaults = loadConfig();
     assert.deepEqual(defaults.progress, {
       enabled: true,
       maxStepsWithoutProgress: 6,
-      maxTokensWithoutProgress: 20_000
+      maxTokensWithoutProgress: 20_000,
+      loopWindow: 6,
+      similarityThreshold: 0.8,
+      maxRevisitCount: 3
     });
     process.env.DEEPFORGE_PROGRESS_ENABLED = "false";
     process.env.DEEPFORGE_PROGRESS_MAX_STEPS_WITHOUT_PROGRESS = "4";
     process.env.DEEPFORGE_PROGRESS_MAX_TOKENS_WITHOUT_PROGRESS = "5000";
+    process.env.DEEPFORGE_PROGRESS_LOOP_WINDOW = "8";
+    process.env.DEEPFORGE_PROGRESS_SIMILARITY_THRESHOLD = "0.9";
+    process.env.DEEPFORGE_PROGRESS_MAX_REVISIT_COUNT = "5";
     const custom = loadConfig();
     assert.deepEqual(custom.progress, {
       enabled: false,
       maxStepsWithoutProgress: 4,
-      maxTokensWithoutProgress: 5000
+      maxTokensWithoutProgress: 5000,
+      loopWindow: 8,
+      similarityThreshold: 0.9,
+      maxRevisitCount: 5
     });
   } finally {
     for (const [key, value] of [
       ["DEEPFORGE_PROGRESS_ENABLED", saved.enabled],
       ["DEEPFORGE_PROGRESS_MAX_STEPS_WITHOUT_PROGRESS", saved.steps],
-      ["DEEPFORGE_PROGRESS_MAX_TOKENS_WITHOUT_PROGRESS", saved.tokens]
+      ["DEEPFORGE_PROGRESS_MAX_TOKENS_WITHOUT_PROGRESS", saved.tokens],
+      ["DEEPFORGE_PROGRESS_LOOP_WINDOW", saved.loopWindow],
+      ["DEEPFORGE_PROGRESS_SIMILARITY_THRESHOLD", saved.similarity],
+      ["DEEPFORGE_PROGRESS_MAX_REVISIT_COUNT", saved.revisit]
     ] as const) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;

@@ -84,6 +84,9 @@ export function makeAgent(opts: {
     enabled: boolean;
     maxStepsWithoutProgress: number;
     maxTokensWithoutProgress: number;
+    loopWindow?: number;
+    similarityThreshold?: number;
+    maxRevisitCount?: number;
   };
 }) {
   const store = opts.store ?? new SessionStore(opts.workspace);

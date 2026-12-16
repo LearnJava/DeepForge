@@ -56,6 +56,11 @@ import { inspectDiff, type DiffAnalysis } from "../quality/diff-inspector.js";
 import { formatCompletionFeedback, verifyCompletion } from "../quality/completion-verifier.js";
 import { SideEffectPolicy } from "../quality/policy.js";
 import { DEFAULT_PROGRESS_CONFIG, ProgressTracker, type ProgressConfig } from "../progress/tracker.js";
+import {
+  DEFAULT_LOOP_DETECTION_CONFIG,
+  LoopDetector,
+  type LoopDetectionConfig
+} from "../progress/loop-detection.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -111,8 +116,8 @@ export interface AgentOptions {
     allowedPaths?: string[];
     allowedCommands?: string[];
   };
-  /** Progress tracking / stall detection (Stage 5.1); config.progress. */
-  progress?: ProgressConfig;
+  /** Progress tracking / stall detection (Stage 5.1) and loop detection (5.2); config.progress. */
+  progress?: ProgressConfig & Partial<LoopDetectionConfig>;
   /** Called when a tool needs user confirmation. */
   askUser: (toolName: string, category: PermissionCategory, description: string, preview?: string) => Promise<ApprovalAnswer>;
 }
@@ -252,8 +257,16 @@ export class Agent {
       }
       return result;
     };
-    const progressConfig = this.options.progress ?? DEFAULT_PROGRESS_CONFIG;
+    const progressOptions = this.options.progress;
+    const progressConfig = progressOptions ?? DEFAULT_PROGRESS_CONFIG;
     const progressTracker = progressConfig.enabled ? new ProgressTracker(progressConfig) : undefined;
+    const loopDetector = progressConfig.enabled
+      ? new LoopDetector({
+          loopWindow: progressOptions?.loopWindow ?? DEFAULT_LOOP_DETECTION_CONFIG.loopWindow,
+          similarityThreshold: progressOptions?.similarityThreshold ?? DEFAULT_LOOP_DETECTION_CONFIG.similarityThreshold,
+          maxRevisitCount: progressOptions?.maxRevisitCount ?? DEFAULT_LOOP_DETECTION_CONFIG.maxRevisitCount
+        }, this.options.loopRepeatLimit)
+      : undefined;
     let progressWasStalled = false;
     const diffFingerprint = async (): Promise<string | undefined> => {
       try {
@@ -308,6 +321,44 @@ export class Agent {
         });
       }
       progressWasStalled = update.stalled;
+    };
+    const observeToolLoop = async (
+      turn: number,
+      call: { id: string; name: string; arguments: string },
+      message: ChatMessage
+    ): Promise<void> => {
+      if (!loopDetector) return;
+      let fileHash: string | undefined;
+      if (call.name === "read_file") {
+        try {
+          const input = JSON.parse(call.arguments) as { path?: string };
+          if (typeof input.path === "string") {
+            const wanted = normalizeRelPath(input.path).replace(/^\.\//, "");
+            const entry = taskStateUpdater.getState().inspectedFiles.find(
+              file => normalizeRelPath(file.path).replace(/^\.\//, "") === wanted
+            );
+            if (entry?.hash) fileHash = entry.hash;
+          }
+        } catch {
+          // Invalid tool arguments are reported by tool dispatch.
+        }
+      }
+      const detection = loopDetector.observe({
+        name: call.name,
+        args: call.arguments,
+        output: message.content ?? "",
+        ...(fileHash ? { fileHash } : {})
+      });
+      if (!detection) return;
+      await trace?.append("loop.detected", {
+        turn,
+        callId: call.id,
+        name: call.name,
+        type: detection.type,
+        confidence: detection.confidence,
+        evidence: detection.evidence,
+        suggestedStrategy: detection.suggestedStrategy
+      });
     };
 
     const persistedCost = typeof state.totals.costUsd === "number" ? state.totals.costUsd : 0;
@@ -525,6 +576,7 @@ export class Agent {
           await trace?.append("loop.detected", { turn, name: call.name, callId: call.id });
           return finish("failed", loopMessage(call), turn + 1);
         }
+        if (!isOverflow) await observeToolLoop(turn, call, toolMessage);
         await trace?.append("tool.called", {
           turn,
           callId: call.id,
