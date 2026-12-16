@@ -18,6 +18,8 @@ export type TraceEventType =
   | "budget.exceeded"
   | "resume.mismatch"
   | "cache.hit"
+  | "cache.analytics"
+  | "prefix.built"
   | "memory.retrieval"
   | "symbolQuery";
 

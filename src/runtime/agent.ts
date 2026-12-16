@@ -71,6 +71,12 @@ import { createToolSelector, type ToolSelector } from "../intelligence/tool-sele
 import { formatMemoryBlock, ProjectMemory } from "../memory/project.js";
 import { ErrorMemory } from "../memory/error.js";
 import { isCacheableTool, MultiLevelCache, type CacheStats } from "../memory/cache.js";
+import {
+  buildPromptPrefix,
+  ProviderCacheAnalytics,
+  type PromptPrefix,
+  type ProviderCacheStats
+} from "../memory/prefix.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -161,6 +167,8 @@ export class Agent {
   private symbolIndexLoaded = false;
   private symbolIndexLoading?: Promise<void>;
   private readonly projectCache: MultiLevelCache | undefined;
+  private readonly providerCacheAnalytics = new ProviderCacheAnalytics();
+  private promptPrefix: PromptPrefix | undefined;
   private readonly cacheScan: ScanCache = new Map();
   private cacheWorkspaceVersion = 0;
 
@@ -190,6 +198,16 @@ export class Agent {
   /** Cache hit/miss/set counters, or undefined when the project cache is disabled. */
   getCacheStats(): CacheStats | undefined {
     return this.projectCache?.stats();
+  }
+
+  /** Provider-reported prompt cache analytics (ADR-004; local hashes are diagnostic only). */
+  getProviderCacheStats(): ProviderCacheStats {
+    return this.providerCacheAnalytics.snapshot();
+  }
+
+  /** Last built stable prompt prefix (L0+L1(+L2)), if context was enabled. */
+  getPromptPrefix(): PromptPrefix | undefined {
+    return this.promptPrefix;
   }
 
   /** Workspace fingerprint for invalidation of read-only tool results. */
@@ -279,6 +297,16 @@ export class Agent {
       })
       : undefined;
     let verificationAttempts = 0;
+    const recordPromptPrefix = async (pack: ContextPack): Promise<void> => {
+      const prefix = buildPromptPrefix(pack);
+      if (this.promptPrefix?.hash === prefix.hash) return;
+      this.promptPrefix = prefix;
+      await trace?.append("prefix.built", {
+        layers: prefix.layers,
+        hash: prefix.hash,
+        chars: prefix.text.length
+      });
+    };
     if (contextConfig.enabled) {
       const pack = await this.buildContext(task, taskStateUpdater, contextConfig, trace);
       this.applyContextToMessages(messages, pack);
@@ -287,6 +315,7 @@ export class Agent {
         totalEstimatedTokens: pack.totalEstimatedTokens,
         dropped: pack.dropped
       });
+      await recordPromptPrefix(pack);
     }
 
     const compactMessages = async (reason: CompactionReason, force: boolean) => {
@@ -526,6 +555,7 @@ export class Agent {
         });
         messages.length = 0;
         messages.push(...resumed.messages);
+        if (contextConfig.enabled) await recordPromptPrefix(resumed.pack);
       } else if (unconfirmed.length) {
         const warning = formatUnconfirmedSideEffectsMessage(unconfirmed);
         if (warning) messages.push(warning);
@@ -609,6 +639,16 @@ export class Agent {
       }
 
       totals.requests++;
+      this.providerCacheAnalytics.record(result.usage);
+      const cacheStats = this.providerCacheAnalytics.snapshot();
+      await trace?.append("cache.analytics", {
+        turn,
+        providerReported: result.usage?.cachedPromptTokens !== undefined,
+        promptTokens: cacheStats.promptTokens,
+        cachedPromptTokens: cacheStats.cachedPromptTokens,
+        cacheHitRate: cacheStats.cacheHitRate,
+        ...(this.promptPrefix ? { prefixHash: this.promptPrefix.hash } : {})
+      });
       let costUnknownReason: string | undefined;
       if (result.usage) {
         if (result.usage.promptTokens !== undefined) totals.promptTokens += result.usage.promptTokens;
