@@ -73,8 +73,14 @@
 
 ## Addendum 1 — блокеры pre-registered Stage 5 гейтов/метрик (до live-прогонов)
 
-**Статус: OPEN — найденные несоответствия спецификации; live-прогоны НЕ
-запускались, токены дополнительного бюджета не расходовались.**
+**Статус: RESOLVED — владелец выбрал вариант A.**
+
+Resolution: `docs/DECISIONS.md` ADR-013 (до live-прогонов) фиксирует формулы
+`noProgressTokenShare` / `falseInterventions`, производный wiring
+`strategyChangeAfterLoop`, delta-форму `noProgressTokenShareDelta` и порог
+`falseInterventions <= 2`; `benchmarks/gates.json` обновлён в рамках ADR-013.
+Выделен дополнительный бюджет: N=2 свежих baseline-прогона с `--progress off`
+(≈6–7M токенов) + N=3 candidate-прогона (≈10M токенов).
 
 Даже при одобренном варианте B текущие `benchmarks/gates.json` и движок
 `src/benchmark/acceptance.ts` не позволяют честно получить Stage 5 verdict:

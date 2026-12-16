@@ -59,3 +59,49 @@ Consequence: harness калибруется known-good/known-bad; пороги �
 Decision: проектный кэш и долговременная память — не раньше Stage 7; LSP — не раньше Stage 6, только read-only, Rust-first.
 Reason: ранний кэш/интеллект без стабилизированного контекста не даёт доказуемой пользы; write-операции LSP выходят за рамки analysis-helper.
 Consequence: внутрисессионный кэш чтения (3.7) допустим как опора loop detection; LSP fallback на Symbol Index; никакого renameSymbol/WorkspaceEdit.
+
+## ADR-013: Stage 5 L3 metrics, wiring derivation and fresh baseline (before live runs)
+
+Decision (принято до live-прогонов Stage 5 Review):
+1. **noProgressTokenShare** — механическая метрика из транскрипта и
+   `bench-events.jsonl`: токены хода = `usage.promptTokens + completionTokens`
+   из `llm_response` в порядке файла; ход progress-положителен, если хотя бы
+   один успешный tool call за ход даёт сигнал, аналогичный Progress Tracker:
+   новый путь `read_file`; успешный `write_file`/`apply_patch`; новый
+   `add_verified_fact`, `mark_hypothesis` в `confirmed`/`rejected`, новый
+   `completed` шаг `update_plan`; изменившийся результат тестовой команды
+   (`run_command` с test-командой, сигнатура — первые 200 символов
+   результата). `noProgressTokenShare = tokens_no_progress / tokens_total`;
+   при отсутствии `bench-events`/нулевых токенах — `null` (не 0).
+2. **noProgressTokenShareDelta** — цель гейта: `median(candidate) −
+   median(baseline) < 0` (delta от double baseline; исправлена
+   недостижимая форма `<0` для абсолютной доли).
+3. **falseInterventions** — число trace-событий с непустым
+   `payload.controllerStrategy` (`loop.detected`/`progress.stalled`), только в
+   успешных (`metrics.success=true`) прогонах задач; агрегат — сумма по
+   задачам за run, вердикт по медиане N=3. Порог пре-регистрирован: `<= 2`
+   на 9-задачный run (бывший литерал `threshold` не имел числа).
+4. **strategyChangeAfterLoop** — производный wiring-гейт (не отдельное
+   событие): в trace одной сессии есть `loop.detected` с
+   `controllerStrategy`/`nextAction`/`callKey`, за которым позже идёт
+   не-заблокированный `tool.called` с другим `callKey`. В `tool.called` и
+   `loop.detected` добавлен нормализованный `callKey`.
+5. **Свежий baseline в том же окне:** Stage 5 выключен
+   (`--progress off` → `DEEPFORGE_PROGRESS_ENABLED=false`), N=2 прогона
+   9 задач; candidate — N=3 с включённым Stage 5. Исторический baseline
+   `v0.2.0-stage2` не содержит trace/`progress.updated` и run-2 без
+   `bench-events`, поэтому для no-progress метрики непригоден.
+6. **Сохранение артефактов:** `scripts/benchmark.ts` копирует для каждой
+   задачи `*.patch`, `*.transcript.jsonl`, `*.trace.jsonl`,
+   `*.bench-events.jsonl`.
+
+Reason: `benchmarks/gates.json` Stage 5 содержал нечисловой `<=threshold`,
+недостижимый `<0` для доли и wiring-строку без события; метрики отсутствовали
+в извлекателе, а исторический baseline не позволял вычислить долю
+no-progress токенов. Решение владельца — вариант A в
+`docs/questions/S5-REVIEW.md` (дополнительный бюджет ~6–7M на baseline и
+~10M на candidate).
+
+Consequence: числовые пороги остаются только в `benchmarks/gates.json`;
+изменение сделано ADR до live-прогонов. Baseline и candidate измеряются в
+одном окне и одном формате артефактов.

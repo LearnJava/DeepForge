@@ -72,6 +72,8 @@ export async function computeMetrics(input: MetricsInput): Promise<BenchmarkMetr
   // Flatten messages; tool results are matched to calls by tool_call_id.
   const calls = new Map<string, ToolCallRef>();
   const ordered: { kind: "call" | "result"; call: ToolCallRef | undefined; result?: string; role: string }[] = [];
+  const assistantTurns: { calls: ToolCallRef[]; results: Map<string, string> }[] = [];
+  const callTurn = new Map<string, number>();
   let assistantMessages = 0;
   let toolMessages = 0;
   let compactions = 0;
@@ -87,6 +89,9 @@ export async function computeMetrics(input: MetricsInput): Promise<BenchmarkMetr
     const msg = ev.data as TranscriptMessage;
     if (msg.role === "assistant") {
       assistantMessages++;
+      const turnIdx = assistantTurns.length;
+      const turn = { calls: [] as ToolCallRef[], results: new Map<string, string>() };
+      assistantTurns.push(turn);
       for (const tc of msg.tool_calls ?? []) {
         const ref: ToolCallRef = {
           id: tc.id ?? `missing-${calls.size}`,
@@ -94,6 +99,8 @@ export async function computeMetrics(input: MetricsInput): Promise<BenchmarkMetr
           args: tc.arguments ?? tc.function?.arguments ?? "{}"
         };
         calls.set(ref.id, ref);
+        callTurn.set(ref.id, turnIdx);
+        turn.calls.push(ref);
         ordered.push({ kind: "call", call: ref, role: "assistant" });
         if (ref.name === "write_file" || ref.name === "apply_patch") {
           try {
@@ -114,7 +121,12 @@ export async function computeMetrics(input: MetricsInput): Promise<BenchmarkMetr
     } else if (msg.role === "tool") {
       toolMessages++;
       const ref = msg.tool_call_id ? calls.get(msg.tool_call_id) : undefined;
-      ordered.push({ kind: "result", call: ref, result: msg.content ?? "", role: "tool" });
+      const resultText = msg.content ?? "";
+      ordered.push({ kind: "result", call: ref, result: resultText, role: "tool" });
+      if (ref && msg.tool_call_id) {
+        const turnIdx = callTurn.get(msg.tool_call_id);
+        if (turnIdx !== undefined) assistantTurns[turnIdx]!.results.set(ref.id, resultText);
+      }
       if (ref?.name === "read_file") {
         let p = "";
         try { p = String((JSON.parse(ref.args) as { path?: string }).path ?? ""); } catch { /* ignore */ }
@@ -162,6 +174,39 @@ export async function computeMetrics(input: MetricsInput): Promise<BenchmarkMetr
 
   const filesRead = ordered.filter(o => o.kind === "call" && o.call?.name === "read_file").length;
 
+  // ADR-013: no-progress token share from mechanical per-turn progress signals
+  // and per-turn provider usage in bench-events.jsonl (ordered pairing).
+  const progressState: TurnProgressState = {
+    seenReads: new Set(),
+    seenFacts: new Set(),
+    resolvedHypotheses: new Set(),
+    completedPlan: new Set(),
+    testSignatures: new Map()
+  };
+  const turnProgressed = assistantTurns.map(turn => turnHasProgress(turn, progressState));
+  const turnTokens = await readTurnTokens(path.join(input.workspace, "bench-events.jsonl"));
+  let noProgressTokenShare: number | null = null;
+  if (turnTokens.length > 0 && assistantTurns.length > 0) {
+    let total = 0;
+    let noProgress = 0;
+    for (let i = 0; i < assistantTurns.length; i++) {
+      const tokens = turnTokens[i] ?? 0;
+      total += tokens;
+      if (!turnProgressed[i]) noProgress += tokens;
+    }
+    noProgressTokenShare = total > 0 ? noProgress / total : null;
+  }
+
+  // ADR-013: interventions counted only when the task run still succeeded.
+  let falseInterventions = 0;
+  if (input.success) {
+    const traceEvents = await readJsonl(path.join(dir, `${input.sessionId}.trace.jsonl`));
+    falseInterventions = traceEvents.filter(e => {
+      const payload = e.payload as { controllerStrategy?: unknown } | undefined;
+      return typeof payload?.controllerStrategy === "string" && payload.controllerStrategy.length > 0;
+    }).length;
+  }
+
   return {
     taskId: input.taskId,
     success: input.success,
@@ -179,8 +224,85 @@ export async function computeMetrics(input: MetricsInput): Promise<BenchmarkMetr
     contextCompactions: compactions,
     reReadRatio,
     falseCompletion: input.finalStatus === "completed" && !input.success,
+    noProgressTokenShare,
+    falseInterventions,
     errors: input.errors ?? []
   };
+}
+
+function isTestCommand(command: string): boolean {
+  return /\b(npm\s+(test|run\s+test)|npx\s+(tsx\s+--test|vitest|jest)|node\s+--test|tsx\s+--test|pytest|cargo\s+test|go\s+test|vitest|jest|mocha)\b/i
+    .test(command);
+}
+
+interface TurnProgressState {
+  seenReads: Set<string>;
+  seenFacts: Set<string>;
+  resolvedHypotheses: Set<string>;
+  completedPlan: Set<string>;
+  testSignatures: Map<string, string>;
+}
+
+function turnHasProgress(turn: { calls: ToolCallRef[]; results: Map<string, string> }, state: TurnProgressState): boolean {
+  for (const t of turn.calls) {
+    const result = turn.results.get(t.id);
+    if (result === undefined || result.startsWith("ERROR:")) continue;
+    const args = safeParse(t.args) as Record<string, unknown> | undefined;
+    if (!args || typeof args !== "object") continue;
+    if (t.name === "read_file" && typeof args.path === "string") {
+      if (state.seenReads.has(args.path)) continue;
+      state.seenReads.add(args.path);
+      return true;
+    }
+    if (t.name === "write_file" || t.name === "apply_patch") return true;
+    if (t.name === "update_task_state") {
+      const op = args.operation;
+      if (op === "add_verified_fact") {
+        const key = `${String(args.claim ?? "")}\0${String(args.evidenceId ?? "")}`;
+        if (!state.seenFacts.has(key)) {
+          state.seenFacts.add(key);
+          return true;
+        }
+      } else if (op === "mark_hypothesis" && (args.status === "confirmed" || args.status === "rejected")) {
+        const key = `${String(args.claim ?? "")}\0${String(args.status)}`;
+        if (!state.resolvedHypotheses.has(key)) {
+          state.resolvedHypotheses.add(key);
+          return true;
+        }
+      } else if (op === "update_plan" && Array.isArray(args.plan)) {
+        for (const step of args.plan as { id?: unknown; status?: unknown }[]) {
+          if (step?.status === "completed") {
+            const id = String(step.id ?? "");
+            if (!state.completedPlan.has(id)) {
+              state.completedPlan.add(id);
+              return true;
+            }
+          }
+        }
+      }
+    }
+    if (t.name === "run_command" && typeof args.command === "string" && isTestCommand(args.command)) {
+      const signature = result.slice(0, 200);
+      if (state.testSignatures.get(args.command) !== signature) {
+        state.testSignatures.set(args.command, signature);
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+async function readTurnTokens(file: string): Promise<number[]> {
+  const events = await readJsonl(file);
+  const tokens: number[] = [];
+  for (const ev of events) {
+    if (ev.type !== "llm_response") continue;
+    const usage = ev.usage as { promptTokens?: unknown; completionTokens?: unknown } | undefined;
+    const prompt = typeof usage?.promptTokens === "number" ? usage.promptTokens : 0;
+    const completion = typeof usage?.completionTokens === "number" ? usage.completionTokens : 0;
+    tokens.push(prompt + completion);
+  }
+  return tokens;
 }
 
 function safeParse(s: string): unknown {

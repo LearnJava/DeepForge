@@ -63,6 +63,7 @@ import {
 } from "../progress/loop-detection.js";
 import {
   NextActionController,
+  callKey,
   type ControllerDecision
 } from "../progress/controller.js";
 
@@ -411,6 +412,7 @@ export class Agent {
         turn,
         callId: call.id,
         name: call.name,
+        callKey: callKey(call.name, call.arguments),
         type: detection.type,
         confidence: detection.confidence,
         evidence: detection.evidence,
@@ -648,6 +650,7 @@ export class Agent {
           turn,
           callId: call.id,
           name: call.name,
+          callKey: callKey(call.name, call.arguments),
           argsChars: call.arguments.length,
           resultChars: (toolMessage.content ?? "").length,
           overflow: isOverflow,

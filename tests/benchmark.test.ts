@@ -634,3 +634,34 @@ test("records kill boundary and actual count", async () => {
   assert.equal(result.killAtToolActivityActual, 6);
   assert.equal(typeof result.killBoundaryLines, "number");
 });
+
+test("computes ADR-013 progress share and false interventions from artifacts", async () => {
+  const ws = await tempWorkspace();
+  const sid = "adr013";
+  await writeSession(ws, sid, [
+    msg({ role: "assistant", content: null, tool_calls: [{ id: "c1", name: "read_file", arguments: "{\"path\":\"a.ts\"}" }] }),
+    msg({ role: "tool", tool_call_id: "c1", content: "A" }),
+    msg({ role: "assistant", content: null, tool_calls: [{ id: "c2", name: "read_file", arguments: "{\"path\":\"a.ts\"}" }] }),
+    msg({ role: "tool", tool_call_id: "c2", content: "A" }),
+    msg({ role: "assistant", content: null, tool_calls: [{ id: "c3", name: "write_file", arguments: "{\"path\":\"b.ts\"}" }] }),
+    msg({ role: "tool", tool_call_id: "c3", content: "ok" })
+  ]);
+  const events = [
+    { v: 1, type: "llm_response", turn: 0, usage: { promptTokens: 80, completionTokens: 20 } },
+    { v: 1, type: "llm_response", turn: 1, usage: { promptTokens: 250, completionTokens: 50 } },
+    { v: 1, type: "llm_response", turn: 2, usage: { promptTokens: 80, completionTokens: 20 } }
+  ];
+  await fs.writeFile(path.join(ws, "bench-events.jsonl"), events.map(e => JSON.stringify(e)).join("\n") + "\n", "utf8");
+  const dir = path.join(ws, ".deepforge", "sessions");
+  const trace = [
+    { ts: 1, sessionId: sid, type: "loop.detected", payload: { controllerStrategy: "switch_tool", nextAction: "change" } }
+  ];
+  await fs.writeFile(path.join(dir, `${sid}.trace.jsonl`), trace.map(e => JSON.stringify(e)).join("\n") + "\n", "utf8");
+  const m = await computeMetrics({
+    taskId: "adr013", workspace: ws, sessionId: sid,
+    finalStatus: "completed", success: true, costUsdKnown: false,
+    latencyMs: 1, regression: false
+  });
+  assert.equal(m.noProgressTokenShare, 300 / 500);
+  assert.equal(m.falseInterventions, 1);
+});

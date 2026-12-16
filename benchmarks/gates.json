@@ -17,8 +17,8 @@
     },
     "5": {
       "probes": { "stallChangesStrategy": true, "healthyRunNoFalsePositive": true },
-      "targets": { "repeatedActionsHardReduction": ">=0.30", "noProgressTokenShare": "<0" },
-      "guards": { "successRate": ">=baseline", "falseInterventions": "<=threshold" },
+      "targets": { "repeatedActionsHardReduction": ">=0.30", "noProgressTokenShareDelta": "<0" },
+      "guards": { "successRate": ">=baseline", "falseInterventions": "<= 2" },
       "wiring": ["loop.detected", "strategyChangeAfterLoop"]
     },
     "6": {

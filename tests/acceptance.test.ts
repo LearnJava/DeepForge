@@ -40,6 +40,8 @@ function report(tag: string, specs: TaskSpec[]): BenchmarkReport {
       contextCompactions: 0,
       reReadRatio: 0,
       falseCompletion: false,
+      noProgressTokenShare: 0,
+      falseInterventions: 0,
       errors: [],
       ...rest,
       tokens: { in: tokenOverride?.in ?? 100, out: tokenOverride?.out ?? 20, cached: tokenOverride?.cached ?? 0 }
@@ -192,4 +194,18 @@ it("fails on unmet or missing probes", () => {
   assert.equal(outcome(unmet.outcomes, "resumeReReadRatioMax").passed, false);
   const met = runAcceptance({ stage: "3", gates, baseline: [], candidate: [], traces: [], probes: { corruptStateFailsSafe: true, resumeReReadRatioMax: 0.1 } });
   assert.equal(met.passed, true);
+});
+
+it("derives strategyChangeAfterLoop from loop.detected followed by a different call", () => {
+  const gates: GatesConfig = {
+    runsPerTask: 3,
+    stages: { "5": { wiring: ["loop.detected", "strategyChangeAfterLoop"] } }
+  };
+  const loop = { type: "loop.detected", sessionId: "s", payload: { controllerStrategy: "record_lesson", nextAction: "change", callKey: "read_file:{\"path\":\"a\"}" } };
+  const same = { type: "tool.called", sessionId: "s", payload: { callKey: "read_file:{\"path\":\"a\"}" } };
+  const different = { type: "tool.called", sessionId: "s", payload: { callKey: "run_command:{\"command\":\"test\"}" } };
+  const failed = runAcceptance({ stage: "5", gates, baseline: [], candidate: [], traces: [loop, same], probes: {} });
+  assert.equal(outcome(failed.outcomes, "strategyChangeAfterLoop").passed, false);
+  const passed = runAcceptance({ stage: "5", gates, baseline: [], candidate: [], traces: [loop, same, different], probes: {} });
+  assert.equal(outcome(passed.outcomes, "strategyChangeAfterLoop").passed, true);
 });
