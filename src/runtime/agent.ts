@@ -23,7 +23,8 @@ import { SessionStore, type PendingIntent, type RuntimeState } from "../storage/
 import { PermissionGate } from "./permissions.js";
 import { validateArgs, ArgumentError } from "../tools/schema.js";
 import { isSensitivePath, resolveInside } from "../tools/paths.js";
-import { TraceWriter } from "../observability/trace.js";
+import { readTrace, TraceWriter } from "../observability/trace.js";
+import type { TraceEvent } from "../observability/events.js";
 import { FileCache, hashContent } from "../context/file-cache.js";
 import { TaskStore } from "../task/store.js";
 import { TaskStateUpdater } from "../task/updater.js";
@@ -77,6 +78,7 @@ import {
   type PromptPrefix,
   type ProviderCacheStats
 } from "../memory/prefix.js";
+import { optimizeContextPack, type CostAnalysis } from "../memory/cost-optimizer.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -169,6 +171,7 @@ export class Agent {
   private readonly projectCache: MultiLevelCache | undefined;
   private readonly providerCacheAnalytics = new ProviderCacheAnalytics();
   private promptPrefix: PromptPrefix | undefined;
+  private lastCostAnalysis: CostAnalysis | undefined;
   private readonly cacheScan: ScanCache = new Map();
   private cacheWorkspaceVersion = 0;
 
@@ -210,6 +213,11 @@ export class Agent {
     return this.promptPrefix;
   }
 
+  /** Last trace-based cost analysis used to optimize context (Stage 7.4). */
+  getCostAnalysis(): CostAnalysis | undefined {
+    return this.lastCostAnalysis;
+  }
+
   /** Workspace fingerprint for invalidation of read-only tool results. */
   private async cacheWorkspaceHash(): Promise<string> {
     try {
@@ -229,9 +237,11 @@ export class Agent {
 
   async run(task: string | undefined, sessionId: string, resume = false, signal?: AbortSignal): Promise<AgentResult> {
     const messages = await this.initialMessages(task, sessionId, resume);
+    const traceFile = this.store.sessionPath(sessionId, "trace.jsonl");
     const trace = this.options.traceEnabled
-      ? new TraceWriter(this.store.sessionPath(sessionId, "trace.jsonl"), sessionId)
+      ? new TraceWriter(traceFile, sessionId)
       : undefined;
+    const priorTraceEvents = trace ? (await readTrace(traceFile)).events : [];
     const { state, status: stateStatus } = await this.store.loadRuntimeState(sessionId);
     if (stateStatus === "corrupt") {
       // Fail safe: continuing with reset totals would silently drop budget
@@ -308,7 +318,7 @@ export class Agent {
       });
     };
     if (contextConfig.enabled) {
-      const pack = await this.buildContext(task, taskStateUpdater, contextConfig, trace);
+      const pack = await this.buildContext(task, taskStateUpdater, contextConfig, trace, priorTraceEvents);
       this.applyContextToMessages(messages, pack);
       await trace?.append("context.built", {
         layers: contextPackLayerSizes(pack),
@@ -551,7 +561,12 @@ export class Agent {
           repoMap,
           systemPrompt: SYSTEM_PROMPT,
           ...(task ? { task } : {}),
-          unconfirmed
+          unconfirmed,
+          transformPack: pack => {
+            const optimized = optimizeContextPack(pack, priorTraceEvents);
+            this.lastCostAnalysis = optimized.analysis;
+            return optimized.pack;
+          }
         });
         messages.length = 0;
         messages.push(...resumed.messages);
@@ -1238,7 +1253,8 @@ export class Agent {
     task: string | undefined,
     updater: TaskStateUpdater,
     config: { maxTokens: number; layerBudgets: LayerBudgets },
-    trace?: TraceWriter
+    trace?: TraceWriter,
+    priorEvents: TraceEvent[] = []
   ): Promise<ContextPack> {
     const state = updater.getState();
     const files: string[] = [];
@@ -1266,29 +1282,34 @@ export class Agent {
       JSON.stringify(state),
       files.join("\n")
     ].join("|");
+    let basePack: ContextPack | undefined;
     if (this.projectCache) {
       const cached = this.projectCache.get<ContextPack>("context", contextKey, repoHash);
       if (cached) {
         await trace?.append("cache.hit", { level: "context", hash: repoHash });
-        return cached;
+        basePack = cached;
       }
     }
-    const pack = buildContextPack({
-      goal: state.goal || task || "",
-      criteria: state.acceptanceCriteria,
-      constraints: state.constraints,
-      plan: state.plan,
-      nextAction: state.nextAction,
-      openQuestions: state.openQuestions,
-      lessons: state.failedAttempts.map(f => f.lesson),
-      repoMap,
-      files: files.join("\n")
-    }, {
-      maxTokens: config.maxTokens,
-      layerBudgets: config.layerBudgets
-    });
-    this.projectCache?.set("context", contextKey, pack, repoHash);
-    return pack;
+    if (!basePack) {
+      basePack = buildContextPack({
+        goal: state.goal || task || "",
+        criteria: state.acceptanceCriteria,
+        constraints: state.constraints,
+        plan: state.plan,
+        nextAction: state.nextAction,
+        openQuestions: state.openQuestions,
+        lessons: state.failedAttempts.map(f => f.lesson),
+        repoMap,
+        files: files.join("\n")
+      }, {
+        maxTokens: config.maxTokens,
+        layerBudgets: config.layerBudgets
+      });
+      this.projectCache?.set("context", contextKey, basePack, repoHash);
+    }
+    const optimized = optimizeContextPack(basePack, priorEvents);
+    this.lastCostAnalysis = optimized.analysis;
+    return optimized.pack;
   }
 
   private applyContextToMessages(messages: ChatMessage[], pack: ContextPack): void {

@@ -19,6 +19,8 @@ export interface ResumeContextOptions {
   systemPrompt?: string;
   task?: string;
   unconfirmed?: PendingIntent[];
+  /** Optional post-build pack transform (e.g. trace-based cost optimization). */
+  transformPack?: (pack: ContextPack) => ContextPack;
 }
 
 export interface ResumeContextResult {
@@ -155,7 +157,7 @@ export function buildResumeContext(
   for (const file of state.changedFiles) {
     files.push(`- ${file.path} (changed: ${file.reason})`);
   }
-  const pack = buildContextPack({
+  const built = buildContextPack({
     goal: `${state.goal || options.task || "(unspecified)"}\n\n${marker}`,
     criteria: state.acceptanceCriteria,
     constraints: state.constraints,
@@ -170,6 +172,7 @@ export function buildResumeContext(
     maxTokens: options.maxTokens ?? DEFAULT_CONTEXT_MAX_TOKENS,
     layerBudgets: options.layerBudgets ?? DEFAULT_LAYER_BUDGETS
   });
+  const pack = options.transformPack ? options.transformPack(built) : built;
 
   const messages = formatAsMessages(pack);
   if (options.systemPrompt && messages[0]?.role === "system") {

@@ -540,7 +540,21 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 272 tot
   `Agent.run()` эмитит `prefix.built` и `cache.analytics` с provider-reported
   полями.
 - Не защищено: live-провайдерский prompt cache, персистентность аналитики
-  между процессами, оптимизация стоимости по трейсам (7.4).
+  между процессами.
+
+## tests/cost-optimizer.test.ts (5 tests)
+- Тестируемые src-модули: `src/memory/cost-optimizer.ts` (`analyzeTrace`,
+  `findRedundantCalls`, `optimizeContextPack`, `CostOptimizer`),
+  `src/runtime/agent.ts` (`getCostAnalysis`, resume-optimization),
+  `src/context/resume.ts` (`transformPack`).
+- Защищённое поведение: неиспользуемые по трейсу слои L2/L4 удаляются с
+  сохранением L0/L1/L3/L5 и recall-якорей (`removes unused layers without
+  recall loss`); использованные слои остаются; без наблюдения контекста в
+  трейсе pack не меняется; повторные read-only вызовы считаются избыточными,
+  мутирующие — нет; `Agent.run(resume=true)` убирает неиспользуемый repo map
+  из resume-context/prefix, сохраняя маркер компакции.
+- Не защищено: автоматическое удаление избыточных вызовов при исполнении
+  (покрыто кэшем 7.2 и loop guard), live-бенчмарк стоимости.
 
 ## Сводные пробелы (для Stage 3+)
 - `enforceHistoryLimit` удалён в 3.8 (заменён structured compaction); тихая
