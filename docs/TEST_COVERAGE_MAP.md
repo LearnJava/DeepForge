@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 213 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 220 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -373,6 +373,19 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 213 tot
   ошибка невалидного JSON для policy-переменных.
 - Не защищено: обход через shell-инъекции (политика не песочница, как и
   заявлено), проверка `allowedCommands` по argv, live-бенчмарк.
+
+## tests/progress-tracker.test.ts (7 tests)
+- Тестируемые src-модули: `src/progress/tracker.ts` (`ProgressTracker`),
+  `src/runtime/agent.ts` (наблюдение на каждом ходу, trace `progress.updated`
+  с `progressScore`, `progress.stalled`), `src/config.ts` (`progress.*`).
+- Защищённое поведение: учитываются только реальные сигналы (новый
+  inspectedFile, verifiedFact, resolved hypothesis, completed план,
+  изменение теста, изменение diff); повторное чтение того же файла и
+  перефразирование — не прогресс; формула score и cap на 1; stall после N
+  шагов и по token-порогу, сброс при прогрессе; `Agent.run()` эмитит
+  `progress.updated` per turn и `progress.stalled`; env/дефолты конфига.
+- Не защищено: ложные срабатывания stall на реальных прогонах, интервенции
+  и смена стратегии (5.2–5.3), live-бенчмарк.
 
 ## tests/runtime/hardening.test.ts — см. выше.
 

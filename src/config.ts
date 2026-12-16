@@ -41,6 +41,9 @@ const schema = z.object({
   DEEPFORGE_QUALITY_TEST_TIMEOUT_MS: z.coerce.number().int().positive().default(DEFAULT_TEST_TIMEOUT_MS),
   DEEPFORGE_QUALITY_ENABLED: z.string().default("true"),
   DEEPFORGE_QUALITY_MAX_VERIFICATION_RETRIES: z.coerce.number().int().nonnegative().default(3),
+  DEEPFORGE_PROGRESS_ENABLED: z.string().default("true"),
+  DEEPFORGE_PROGRESS_MAX_STEPS_WITHOUT_PROGRESS: z.coerce.number().int().positive().default(6),
+  DEEPFORGE_PROGRESS_MAX_TOKENS_WITHOUT_PROGRESS: z.coerce.number().int().positive().default(20_000),
   DEEPFORGE_QUALITY_FORBIDDEN_PATHS: z.string().default(JSON.stringify(DEFAULT_FORBIDDEN_PATHS)),
   DEEPFORGE_QUALITY_ALLOWED_PATHS: z.string().default(""),
   DEEPFORGE_QUALITY_ALLOWED_COMMANDS: z.string().default(""),
@@ -89,6 +92,11 @@ export interface AppConfig {
     forbiddenPaths: string[];
     allowedPaths?: string[];
     allowedCommands?: string[];
+  };
+  progress: {
+    enabled: boolean;
+    maxStepsWithoutProgress: number;
+    maxTokensWithoutProgress: number;
   };
 }
 
@@ -218,6 +226,11 @@ export function loadConfig(cwd = process.cwd()): AppConfig {
       forbiddenPaths,
       ...(allowedPaths !== undefined ? { allowedPaths } : {}),
       ...(allowedCommands !== undefined ? { allowedCommands } : {})
+    },
+    progress: {
+      enabled: parseBool(env.DEEPFORGE_PROGRESS_ENABLED),
+      maxStepsWithoutProgress: env.DEEPFORGE_PROGRESS_MAX_STEPS_WITHOUT_PROGRESS,
+      maxTokensWithoutProgress: env.DEEPFORGE_PROGRESS_MAX_TOKENS_WITHOUT_PROGRESS
     }
   };
 }

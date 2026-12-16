@@ -80,6 +80,11 @@ export function makeAgent(opts: {
     allowedCommands?: string[];
   };
   policies?: Partial<Record<import("../src/types.js").PermissionCategory, import("../src/types.js").PermissionPolicy>>;
+  progress?: {
+    enabled: boolean;
+    maxStepsWithoutProgress: number;
+    maxTokensWithoutProgress: number;
+  };
 }) {
   const store = opts.store ?? new SessionStore(opts.workspace);
   const agent = new Agent(opts.provider as never, store, opts.tools ?? [fakeTool("echo")], {
@@ -97,6 +102,7 @@ export function makeAgent(opts: {
     ...(opts.traceEnabled !== undefined ? { traceEnabled: opts.traceEnabled } : {}),
     ...(opts.forceCompaction ? { forceCompaction: opts.forceCompaction } : {}),
     ...(opts.quality ? { quality: opts.quality } : {}),
+    ...(opts.progress ? { progress: opts.progress } : {}),
     permissions: new PermissionGate({
       policies: {
         read: "allow", write: "allow", execute: "allow", destructive: "allow", network: "allow",
