@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 207 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 213 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -358,6 +358,21 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 207 tot
 - Не защищено: автоматический запуск тестов в гейте, live-бенчмарк,
   классификация через `failure-classifier` (гейт использует baseline
   evidence напрямую).
+
+## tests/policy.test.ts (6 tests)
+- Тестируемые src-модули: `src/quality/policy.ts` (`SideEffectPolicy`,
+  `DEFAULT_FORBIDDEN_PATHS`), `src/runtime/agent.ts` (проверка перед permission
+  gate, блок tool-сообщением, trace `policy.violation`), `src/config.ts`
+  (`quality.forbiddenPaths/allowedPaths/allowedCommands`).
+- Защищённое поведение: запрет дефолтных путей `.git`/`.env` (включая
+  вложенные сегменты, `..`-нормализацию и абсолютный путь в workspace),
+  `apply_patch` с запрещённым путём; блок команды вне `allowedCommands`
+  (exact/glob/пустой список); `allowedPaths` + приоритет forbidden; блокировка
+  `write_file`/`run_command` в `Agent.run()` без записи/исполнения и с trace
+  `policy.violation`; разрешённая запись в `Agent.run()`; env/дефолты и
+  ошибка невалидного JSON для policy-переменных.
+- Не защищено: обход через shell-инъекции (политика не песочница, как и
+  заявлено), проверка `allowedCommands` по argv, live-бенчмарк.
 
 ## tests/runtime/hardening.test.ts — см. выше.
 
