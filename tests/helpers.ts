@@ -72,6 +72,7 @@ export function makeAgent(opts: {
   traceEnabled?: boolean;
   forceCompaction?: () => boolean | Promise<boolean>;
   costEstimator?: (usage: Usage, model: string) => number | undefined;
+  quality?: { enabled: boolean; maxVerificationRetries: number };
   policies?: Partial<Record<import("../src/types.js").PermissionCategory, import("../src/types.js").PermissionPolicy>>;
 }) {
   const store = opts.store ?? new SessionStore(opts.workspace);
@@ -89,6 +90,7 @@ export function makeAgent(opts: {
     budget: opts.budget ?? {},
     ...(opts.traceEnabled !== undefined ? { traceEnabled: opts.traceEnabled } : {}),
     ...(opts.forceCompaction ? { forceCompaction: opts.forceCompaction } : {}),
+    ...(opts.quality ? { quality: opts.quality } : {}),
     permissions: new PermissionGate({
       policies: {
         read: "allow", write: "allow", execute: "allow", destructive: "allow", network: "allow",

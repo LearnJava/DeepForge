@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 197 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 207 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -340,6 +340,24 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 197 tot
   возвращается явно; фиксированный порядок таксономии.
 - Не защищено: автоматический retry runner'а (4.5), классификация реального
   вывода всех фреймворков, интеграция с `completion-verifier` (4.5).
+
+## tests/completion-verifier.test.ts (10 tests)
+- Тестируемые src-модули: `src/quality/completion-verifier.ts`
+  (`verifyCompletion`, `formatCompletionFeedback`,
+  `explicitTestsNotRequiredReason`), `src/runtime/agent.ts` (completion gate,
+  user-feedback, retry cap, trace `completion.checked`), `src/config.ts`
+  (`quality.enabled`, `quality.maxVerificationRetries`).
+- Защищённое поведение: блок без тестов; completed при proven criteria +
+  резолвящихся evidenceIds + последнем pass-тесте; явный waiver тестов с
+  непустым reason; dangling evidenceId; out-of-scope diff; feedback —
+  user-сообщение (не tool-result); счётчик retry ограничен
+  `maxVerificationRetries` → `not_completed`; `pre_existing` только с
+  baseline failure evidence (без evidence, с pass-baseline, dangling —
+  блок); blocked план без объяснения блокируется, с openQuestion —
+  разрешается; env/дефолты конфига.
+- Не защищено: автоматический запуск тестов в гейте, live-бенчмарк,
+  классификация через `failure-classifier` (гейт использует baseline
+  evidence напрямую).
 
 ## tests/runtime/hardening.test.ts — см. выше.
 

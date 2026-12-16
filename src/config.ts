@@ -38,6 +38,8 @@ const schema = z.object({
   DEEPFORGE_CONTEXT_LAYER_BUDGETS: z.string().default(JSON.stringify(DEFAULT_LAYER_BUDGETS)),
   DEEPFORGE_CONTEXT_COMPACTION_THRESHOLD: z.coerce.number().gt(0).lte(1).default(0.8),
   DEEPFORGE_QUALITY_TEST_TIMEOUT_MS: z.coerce.number().int().positive().default(DEFAULT_TEST_TIMEOUT_MS),
+  DEEPFORGE_QUALITY_ENABLED: z.string().default("true"),
+  DEEPFORGE_QUALITY_MAX_VERIFICATION_RETRIES: z.coerce.number().int().nonnegative().default(3),
   DEEPFORGE_PERMISSION_READ: policySchema.default("allow"),
   DEEPFORGE_PERMISSION_WRITE: policySchema.default("ask"),
   DEEPFORGE_PERMISSION_EXECUTE: policySchema.default("ask"),
@@ -78,6 +80,8 @@ export interface AppConfig {
   };
   quality: {
     testTimeoutMs: number;
+    enabled: boolean;
+    maxVerificationRetries: number;
   };
 }
 
@@ -183,7 +187,9 @@ export function loadConfig(cwd = process.cwd()): AppConfig {
       compactionThreshold: env.DEEPFORGE_CONTEXT_COMPACTION_THRESHOLD
     },
     quality: {
-      testTimeoutMs: env.DEEPFORGE_QUALITY_TEST_TIMEOUT_MS
+      testTimeoutMs: env.DEEPFORGE_QUALITY_TEST_TIMEOUT_MS,
+      enabled: parseBool(env.DEEPFORGE_QUALITY_ENABLED),
+      maxVerificationRetries: env.DEEPFORGE_QUALITY_MAX_VERIFICATION_RETRIES
     }
   };
 }
