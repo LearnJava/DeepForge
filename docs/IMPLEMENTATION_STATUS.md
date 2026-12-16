@@ -1,7 +1,7 @@
 # DeepForge — Implementation Status
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
-**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage Review ещё не запускался — Stage 3: 3.1–3.10 done).
+**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M, см. `benchmarks/reviews/stage-3/REPORT.md` и `docs/questions/S3-REVIEW.md`).
 Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **174 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
@@ -80,7 +80,7 @@ probes; report written to temp dir).
 | `src/memory`, project cache (Stage 7) | ❌ not started |
 | Benchmark harness (phase 0.3) | ✅ harness done |
 | Benchmark baseline (phase 0.4) | 🟡 partial-final (2026-12-16): 18 прогонов (9×2) и `REPORT.md` есть, цифры сверены с `report.json`; blocked/не снято — `run-2/*.bench-events.jsonl` не сохранены (known issue #13), повтор запрещён бюджетом ≈9.7M/10M (см. `REPORT.md`, `docs/questions/0.4.md` Addendum 5–6) |
-| Benchmark acceptance run engine (phase 0.5, `scripts/acceptance.ts`) | ✅ engine implemented (`src/benchmark/acceptance.ts` + CLI; `npm run acceptance -- --stage N`); live Stage Review not run yet — Stage 3 not implemented, no candidate results/traces |
+| Benchmark acceptance run engine (phase 0.5, `scripts/acceptance.ts`) | ✅ engine implemented (`src/benchmark/acceptance.ts` + CLI; `npm run acceptance -- --stage N`); live Stage Review not run — S3-REVIEW BLOCKED по бюджету (≈9.7M/10M, остаток ≈0.3M), candidate runs/traces отсутствуют (см. `benchmarks/reviews/stage-3/REPORT.md`) |
 
 ## Stage 3 progress
 
@@ -459,6 +459,32 @@ probes; report written to temp dir).
 
 #### Следующий шаг
 - S3-REVIEW Stage 3 Review (`docs/stage3-review`).
+
+### S3-REVIEW Stage 3 Review — BLOCKED (2026-12-16)
+
+#### Что сделано
+- Владелец выбрал вариант A: зафиксировать пункт как BLOCKED без live-прогонов
+  сверх предохранителя 10M токенов.
+- Создан отчёт-заглушка `benchmarks/reviews/stage-3/REPORT.md` с фактическими
+  причинами блокера (без выдуманных метрик/verdict); эскалация и resolution —
+  в `docs/questions/S3-REVIEW.md`.
+- Указатель `STAGE3-TASKS.md:190` удалён из `STATUS-P1.md`.
+
+#### Тестирование
+- `npm test` → 174/174 pass (изменения только документационные);
+  `npm run typecheck` и `npm run build` — см. гейт ветки.
+
+#### Live-прогон
+- Не выполнялся: остаток бюджета ≈0.3M из 10M; N=3 candidate-прогона 9 задач
+  требуют ≈10M+ токенов. Stage 3 не принят по L3.
+
+#### Открытые вопросы / блокеры
+- Блокер: дополнительный live-бюджет (~10M+ токенов) на N=3 candidate-прогона
+  и сохранение trace-артефактов раннером (known issue #13); отдельное
+  решение/пункт — формальный `probes.json` и CI-probe reReadRatio ≤ 20%.
+
+#### Следующий шаг
+- 4.1 Diff Inspector (`feat/stage4-diff`).
 
 ## Known issues
 
