@@ -1,15 +1,15 @@
 # DeepForge — Implementation Status
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
-**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage Review ещё не запускался — Stage 3 в процессе: 3.1–3.4 done).
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **137 automated tests pass.**
+**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage Review ещё не запускался — Stage 3 в процессе: 3.1–3.5 done).
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **140 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **137/137 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **140/140 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -29,6 +29,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 | `src/storage/session-store.ts` | ✅ | JSONL transcript, `.state.json`, usage, snapshots |
 | `src/task/*` | ✅ | TaskState + Evidence (3.3): atomic flat session files, updater, evidence ids |
 | `src/context/scanner.ts` | ✅ | Workspace Scanner (3.4): ignore rules, binary/large detection, language+manifest stats, limits, content-hash cache |
+| `src/context/repo-map.ts` | ✅ | Repository Map (3.5): text map ≤2000 tokens (tree, entry points, manifests, key dirs, languages), session cache invalidated by scanner input hash |
 | `src/tools/index.ts` + tools/* | ✅ | 9 tools incl. `update_task_state`, schema validation, path/symlink protection |
 | `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
 | `src/usage/*` | ✅ | usage normalization, price schedules, cost ledger |
@@ -37,10 +38,11 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Tests
 
-✅ **137 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **140 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget (7) + budget fail-closed (9:
 `tests/budget.test.ts`) + trace (6: `tests/trace.test.ts`) + task-state
-(10: `tests/task-state.test.ts`) + scanner (6: `tests/scanner.test.ts`) + 6 real-process
+(10: `tests/task-state.test.ts`) + scanner (6: `tests/scanner.test.ts`) +
+repo-map (3: `tests/repo-map.test.ts`) + 6 real-process
 integration tests
 (`tests/process/process.test.ts`) + 33 benchmark harness tests
 (`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
@@ -60,7 +62,8 @@ probes; report written to temp dir).
 | `src/observability/*` (Stage 3.1) | ✅ done: trace writer + `trace-view` |
 | `src/task` (Stage 3.3) | ✅ done: TaskState + Evidence, updater, `update_task_state` |
 | `src/context/scanner.ts` (Stage 3.4) | ✅ done: workspace scan, ignore rules, limits, content-hash cache, Rust workspace manifests |
-| `src/context` (Stage 3.5+) | ❌ not started |
+| `src/context/repo-map.ts` (Stage 3.5) | ✅ done: repo map text, entry points, token budget, session cache by scanner input hash |
+| `src/context` (Stage 3.6+) | ❌ not started |
 | `src/quality` (Stage 4) | ❌ not started |
 | `src/progress` (Stage 5) | ❌ not started |
 | `src/intelligence`, LSP (Stage 6) | ❌ not started |
@@ -220,6 +223,37 @@ probes; report written to temp dir).
 
 #### Следующий шаг
 - 3.5 Repository Map (`feat/stage3-repo-map`).
+
+### 3.5 Repository Map — done (2026-12-16)
+
+#### Что сделано
+- `src/context/repo-map.ts`: `buildRepoMap(info, { maxTokens?, cache? })` →
+  `RepoMap { text, estimatedTokens, hash, cached }`.
+- Текстовая карта: статистика языков, манифесты, entry points
+  (`index/main/cli/app/server.*`, `cmd/*/main.go`, `src/main.rs`/`src/lib.rs`),
+  дерево верхнего уровня и ключевые директории (до 2 уровней, с числом файлов);
+  оценка токенов `chars/4`, по умолчанию лимит 2000 токенов, при превышении
+  хвост отбрасывается с маркером `...[truncated]`.
+- Кэш в сессии (`RepoMapCache`, по аналогии со `ScanCache`): ключ
+  `root|maxTokens`, инвалидация по `workspaceInputHash(info)` (sha256 путей,
+  content-hash файлов, манифестов и `truncated`).
+- `tests/repo-map.test.ts`: 3 обязательных теста (`contains entry point`,
+  `within token budget`, `invalidates on hash change`).
+
+#### Тестирование
+- `npm test` → 140/140 pass.
+- `npm run typecheck` → зелёный; `npm run build` → зелёный.
+
+#### Live-прогон
+- Не выполнялся: не требуется для unit-приёмки 3.5 (live-бенчмарк не
+  запускался, лимит токенов не расходовался).
+
+#### Открытые вопросы / блокеры
+- Нет. Как и `scanWorkspace` (3.4), `buildRepoMap` пока не подключён к
+  `Agent.run()` — подключение выполняется в 3.6 (Context Builder, L2_repoMap).
+
+#### Следующий шаг
+- 3.6 Context Builder L0–L5 + Budgeter (`feat/stage3-context-builder`).
 
 ## Known issues
 
