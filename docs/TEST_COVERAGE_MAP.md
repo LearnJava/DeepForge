@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 248 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 262 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -495,6 +495,23 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 248 tot
   (`canAutoRetry`).
 - Не защищено: точная граница тела символа (используется `maxSymbolLines`),
   TS/Rust-символы вне regex Symbol Index, live-бенчмарк.
+
+## tests/memory.test.ts (7 tests)
+- Тестируемые src-модули: `src/memory/project.ts` (`ProjectMemory`,
+  `recordVerifiedFactsInMemory`, `applyDecay`, `containsSecret`,
+  `loadMemoryFile`), `src/memory/error.ts` (`ErrorMemory`, `errorSignature`),
+  `src/runtime/agent.ts` (memory sync/retrieval/known-fix hint),
+  `src/config.ts` (`memory.enabled`).
+- Защищённое поведение: хранятся только `verifiedFacts` с резолвящимся
+  `evidenceId`, гипотезы и dangling/пустой evidence отклоняются; decay
+  confidence ×0.95 за период неиспользования; error signature нормализует
+  пути/числа и lookup возвращает fix (включая hint в tool-сообщении
+  `Agent.run()` и trace `memory.retrieval`); секреты (`sk-...`,
+  `*_API_KEY=...`) не попадают в `.deepforge/memory.json`; `Agent.run()`
+  синхронизирует verifiedFacts и инжектит memory-блок; env
+  `DEEPFORGE_MEMORY_ENABLED` default true/override false.
+- Не защищено: релевантность/ранжирование фактов, конкурентная запись
+  memory.json из нескольких процессов (atomic rename без lock), live-бенчмарк.
 
 ## Сводные пробелы (для Stage 3+)
 - `enforceHistoryLimit` удалён в 3.8 (заменён structured compaction); тихая

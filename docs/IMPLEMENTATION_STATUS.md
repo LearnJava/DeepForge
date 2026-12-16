@@ -1,15 +1,15 @@
 # DeepForge — Implementation Status
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
-**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED; Stage 4: 4.1–4.6 done; S4-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M; Stage 5: 5.1–5.3 done; S5-REVIEW — L3 выполнен по ADR-013, verdict **FAIL**; Stage 6: 6.1–6.5 done; S6-REVIEW — BLOCKED, live L3 не выполнялся (бюджет исчерпан, гейты требуют ADR); см. `benchmarks/reviews/stage-3/REPORT.md`, `benchmarks/reviews/stage-4/REPORT.md`, `benchmarks/reviews/stage-5/REPORT.md`, `benchmarks/reviews/stage-6/REPORT.md`, `docs/questions/S3-REVIEW.md`, `docs/questions/S4-REVIEW.md`, `docs/questions/S5-REVIEW.md`, `docs/questions/S6-REVIEW.md`).
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **255 automated tests pass.**
+**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED; Stage 4: 4.1–4.6 done; S4-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M; Stage 5: 5.1–5.3 done; S5-REVIEW — L3 выполнен по ADR-013, verdict **FAIL**; Stage 6: 6.1–6.5 done; S6-REVIEW — BLOCKED, live L3 не выполнялся (бюджет исчерпан, гейты требуют ADR); Stage 7: 7.1 done; см. `benchmarks/reviews/stage-3/REPORT.md`, `benchmarks/reviews/stage-4/REPORT.md`, `benchmarks/reviews/stage-5/REPORT.md`, `benchmarks/reviews/stage-6/REPORT.md`, `docs/questions/S3-REVIEW.md`, `docs/questions/S4-REVIEW.md`, `docs/questions/S5-REVIEW.md`, `docs/questions/S6-REVIEW.md`).
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **262 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **255/255 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **262/262 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -48,6 +48,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 | `src/intelligence/test-map.ts` | ✅ | Test-to-Source Map (6.3): тест→источник по именам/импортам/inline Rust `#[cfg(test)]`/lcov `TN:`+`SF:`, обратная связь source→tests, `cargo test -p <package>` по Cargo.toml workspace |
 | `src/intelligence/lsp.ts` | ✅ | Rust Analyzer / LSP (6.4): read-only `definition`/`references`/`hover`/`diagnostics`/`documentSymbol`, guard методов, отклонение server `workspace/applyEdit`, fallback на Symbol Index, один провайдер на workspace; конфиг `DEEPFORGE_INTELLIGENCE_ENABLED` (true) / `DEEPFORGE_INTELLIGENCE_LSP_ENABLED` (false) |
 | `src/intelligence/tool-selector.ts` | ✅ | Tool Selector + Re-read Check (6.5): `shouldReread` (кэш 3.7), выбор самого узкого инструмента (search/list/summary/symbol/full), symbol→range read в `Agent.run()` с trace `symbolQuery`, `file.cache_hit` с `blocked:true`, side-effects не авто-повторяются |
+| `src/memory/{project,error}.ts` | ✅ | Project/Error Memory (7.1): `.deepforge/memory.json`, запись только из `verifiedFacts` с резолвящимся evidence (гипотезы/секреты отклоняются), `confidence *= 0.95` за период неиспользования, `error signature→fix` lookup перед повтором; wired в `Agent.run()` с trace `memory.retrieval`; `DEEPFORGE_MEMORY_ENABLED` (true) |
 | `src/tools/index.ts` + tools/* | ✅ | 9 tools incl. `update_task_state`, schema validation, path/symlink protection |
 | `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
 | `src/usage/*` | ✅ | usage normalization, price schedules, cost ledger |
@@ -56,7 +57,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Tests
 
-✅ **255 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **262 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget (7) + budget fail-closed (9:
 `tests/budget.test.ts`) + trace (6: `tests/trace.test.ts`) + task-state
 (10: `tests/task-state.test.ts`) + scanner (6: `tests/scanner.test.ts`) +
@@ -68,7 +69,7 @@ compaction (17: `tests/compaction.test.ts`) + resume (6: `tests/resume.test.ts`)
 `tests/controller.test.ts`) + symbols (5: `tests/symbols.test.ts`) + deps (3: `tests/deps.test.ts`) + test-map (2:
 `tests/test-map.test.ts`) + lsp (4: `tests/lsp.test.ts`) + 6 real-process
 integration tests
-(`tests/process/process.test.ts`) + 34 benchmark harness tests
+(`tests/process/process.test.ts`) + memory (7: `tests/memory.test.ts`) + 34 benchmark harness tests
 (`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
 calibration/isolation/probe/reReadRatio (9) + clone-URL resolve (7) +
 harness correctness — cwd, activity invariant, vacuous/guard/manual-gated,
@@ -97,7 +98,7 @@ benchmark single-writer lock (2: `tests/benchmark-lock.test.ts`).
 | `src/quality` (Stage 4) | 🟡 4.1 done (diff-inspector); 4.2 done (test-discovery); 4.3 done (test-runner); 4.4 done (failure-classifier); 4.5 done (completion-verifier); 4.6 done (policy); S4-REVIEW BLOCKED (без live L3, бюджет 9.7M/10M) |
 | `src/progress` (Stage 5) | 🟡 5.1 done (progress tracker); 5.2 done (semantic loop detection); 5.3 done (next action controller); S5-REVIEW done — L3 verdict FAIL (targets/guards/veto, probes+wiring green; `benchmarks/reviews/stage-5/REPORT.md`) |
 | `src/intelligence`, LSP (Stage 6) | 🟡 6.1 done (`src/intelligence/symbols.ts`: regex Symbol Index Rust/TS, find/dependencies/dependents); 6.2 done (`src/intelligence/deps.ts`: граф импортов/модулей/use, транзитивный impact, связь с RepoMap); 6.3 done (`src/intelligence/test-map.ts`: test→source по имени/импортам/lcov, source→tests, `cargo test -p`); 6.4 done (`src/intelligence/lsp.ts`: read-only LSP, fallback на Symbol Index, guard/no workspace edit, конфиг intelligence); 6.5 done (`src/intelligence/tool-selector.ts`: re-read check + symbol/narrow selection, wired в `Agent.run()`, trace `symbolQuery`/`file.cache_hit`); S6-REVIEW BLOCKED (без live L3; гейты Stage 6 требуют ADR, бюджет исчерпан; `benchmarks/reviews/stage-6/REPORT.md`) |
-| `src/memory`, project cache (Stage 7) | ❌ not started |
+| `src/memory`, project cache (Stage 7) | 🟡 7.1 done (`src/memory/{project,error}.ts`: `.deepforge/memory.json`, verifiedFacts-only, decay, error→fix, secrets rejected, wired в `Agent.run()`/trace `memory.retrieval`, `DEEPFORGE_MEMORY_ENABLED`); 7.2–7.4 not started |
 | Benchmark harness (phase 0.3) | ✅ harness done |
 | Benchmark baseline (phase 0.4) | 🟡 partial-final (2026-12-16): 18 прогонов (9×2) и `REPORT.md` есть, цифры сверены с `report.json`; blocked/не снято — `run-2/*.bench-events.jsonl` не сохранены (known issue #13), повтор запрещён бюджетом ≈9.7M/10M (см. `REPORT.md`, `docs/questions/0.4.md` Addendum 5–6) |
 | Benchmark acceptance run engine (phase 0.5, `scripts/acceptance.ts`) | ✅ engine implemented (`src/benchmark/acceptance.ts` + CLI; `npm run acceptance -- --stage N`); S3-REVIEW и S4-REVIEW BLOCKED по бюджету (≈9.7M/10M, остаток ≈0.3M), candidate runs/traces отсутствуют; S5-REVIEW выполнен live L3 по ADR-013: verdict FAIL (`benchmarks/reviews/stage-5/REPORT.md`); S6-REVIEW BLOCKED без live L3 (бюджет не выделен, гейты Stage 6 невычислимы без ADR; `benchmarks/reviews/stage-6/REPORT.md`) |
@@ -1162,6 +1163,52 @@ benchmark single-writer lock (2: `tests/benchmark-lock.test.ts`).
 
 #### Следующий шаг
 - Stage 7.1 по `STATUS-P1.md` (`feat/stage7-...`) — по указателю очереди.
+
+## Stage 7 progress
+
+### 7.1 Project/Error Memory — done (2026-12-17)
+
+#### Что сделано
+- `src/memory/project.ts`: `ProjectMemory` + `.deepforge/memory.json`
+  (atomic tmp+rename, corrupt → empty); `recordVerifiedFactsInMemory` берёт
+  только `TaskState.verifiedFacts`, чей `evidenceId` есть в `Evidence`
+  (гипотезы `openHypotheses` игнорируются, dangling/пустой evidence
+  отклоняется); `applyDecay` — `confidence *= 0.95` за полный период
+  неиспользования (24ч по умолчанию); `containsSecret` блокирует запись
+  ключей/токенов/паролей (`sk-...`, `*_API_KEY=...`, `Bearer ...`, PEM).
+- `src/memory/error.ts`: `ErrorMemory` + `errorSignature` (нормализация
+  путей/чисел/времени/hex), `remember`/`rememberFailedAttempts`/
+  `lookup`/`list`; `failedAttempts.reason→lesson` сохраняется как
+  error signature→fix, `lookup` возвращает fix и обновляет использование,
+  confidence также затухает за период неиспользования.
+- `src/runtime/agent.ts`: при `memory.enabled` синхронизирует verifiedFacts
+  и failedAttempts в память на старте и после tool calls; инжектит
+  memory-блок в сообщения и эмитит `memory.retrieval`; при ошибке tool
+  ищет известный fix и добавляет `Known fix for this error: ...` в
+  tool-сообщение до следующей попытки.
+- `src/config.ts`: `DEEPFORGE_MEMORY_ENABLED` (true) → `config.memory`;
+  `.env.example` и `src/cli.ts` обновлены.
+- `tests/memory.test.ts`: 7 тестов — 5 обязательных имён (`stores only
+  verified facts`, `rejects hypothesis without evidence`, `decay reduces
+  confidence`, `error lookup prevents repeat`, `no secrets in memory`),
+  интеграция `Agent.run()` (sync + `memory.retrieval`) и config env.
+
+#### Тестирование
+- `npm test` → 262/262 pass.
+- `npm run typecheck` → зелёный; `npm run build` → зелёный.
+
+#### Live-прогон
+- Не выполнялся: не требуется для unit/integration-приёмки 7.1;
+  live-бенчмарк не запускался, токены не расходовались.
+
+#### Открытые вопросы / блокеры
+- Нет. Память подключается per-session через `config.memory`; межсессионный
+  файл `.deepforge/memory.json` общий на workspace; error fix в той же
+  сессии подхватывается после записи `failedAttempts` (контроллер или
+  `update_task_state`). Search/relevance-ранжирование и TTL-кэш — 7.2–7.4.
+
+#### Следующий шаг
+- 7.2 Multi-level Cache + Invalidation (`feat/stage7-cache`).
 
 ## Known issues
 

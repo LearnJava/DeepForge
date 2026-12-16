@@ -68,6 +68,8 @@ import {
 } from "../progress/controller.js";
 import { createSymbolIndex, type SymbolIndex } from "../intelligence/symbols.js";
 import { createToolSelector, type ToolSelector } from "../intelligence/tool-selector.js";
+import { formatMemoryBlock, ProjectMemory } from "../memory/project.js";
+import { ErrorMemory } from "../memory/error.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -125,6 +127,8 @@ export interface AgentOptions {
   };
   /** Progress tracking / stall detection (Stage 5.1) and loop detection (5.2); config.progress. */
   progress?: ProgressConfig & Partial<LoopDetectionConfig>;
+  /** Project/Error Memory (Stage 7.1); config.memory. */
+  memory?: { enabled: boolean };
   /** Called when a tool needs user confirmation. */
   askUser: (toolName: string, category: PermissionCategory, description: string, preview?: string) => Promise<ApprovalAnswer>;
 }
@@ -214,6 +218,20 @@ export class Agent {
       loadedEvidence.evidence,
       async (type, payload) => { await trace?.append(type, payload); }
     );
+    const memoryEnabled = this.options.memory?.enabled === true;
+    const projectMemory = memoryEnabled ? new ProjectMemory(this.options.workspace) : undefined;
+    const errorMemory = memoryEnabled ? new ErrorMemory(this.options.workspace) : undefined;
+    const syncMemory = async (): Promise<void> => {
+      if (!projectMemory || !errorMemory) return;
+      try {
+        const stateNow = taskStateUpdater.getState();
+        await projectMemory.rememberVerifiedFacts(stateNow, taskStateUpdater.getEvidence());
+        await errorMemory.rememberFailedAttempts(stateNow.failedAttempts);
+      } catch {
+        // Memory is best-effort bookkeeping and must never break the agent run.
+      }
+    };
+    await syncMemory();
     const contextConfig = this.options.context ?? {
       enabled: true,
       maxTokens: DEFAULT_CONTEXT_MAX_TOKENS,
@@ -483,6 +501,26 @@ export class Agent {
       }
     }
 
+    if (projectMemory && errorMemory) {
+      try {
+        const facts = await projectMemory.list();
+        const errors = await errorMemory.list();
+        const block = formatMemoryBlock(facts, errors);
+        if (block) {
+          const memoryMessage: ChatMessage = { role: "user", content: block };
+          messages.splice(1, 0, memoryMessage);
+          await this.store.saveMessage(sessionId, memoryMessage);
+          await trace?.append("memory.retrieval", {
+            facts: facts.length,
+            errors: errors.length,
+            chars: block.length
+          });
+        }
+      } catch {
+        // Memory retrieval must never break the agent run.
+      }
+    }
+
     const finish = async (status: AgentStatus, answer: string, turnsUsed: number): Promise<AgentResult> => {
       await this.store.saveState(sessionId, status);
       await persistState();
@@ -649,12 +687,15 @@ export class Agent {
           ? await this.respondTool(sessionId, messages, call, `Tool call limit per turn exceeded (${this.options.maxToolCallsPerTurn}).`)
           : blockedReason
             ? await this.respondTool(sessionId, messages, call, blockedReason)
-            : await this.dispatchTool(sessionId, messages, toolContext, call, state, taskStateUpdater, () => { state.mutatingToolUsed = true; }, persistState, trace, policy);
+            : await this.dispatchTool(sessionId, messages, toolContext, call, state, taskStateUpdater, () => { state.mutatingToolUsed = true; }, persistState, trace, policy, projectMemory && errorMemory ? { project: projectMemory, error: errorMemory } : undefined);
         if (toolMessage === "loop") {
           await trace?.append("loop.detected", { turn, name: call.name, callId: call.id });
           return finish("failed", loopMessage(call), turn + 1);
         }
-        if (!isOverflow && !blockedReason) await observeToolLoop(turn, call, toolMessage);
+        if (!isOverflow && !blockedReason) {
+          await syncMemory();
+          await observeToolLoop(turn, call, toolMessage);
+        }
         await trace?.append("tool.called", {
           turn,
           callId: call.id,
@@ -735,7 +776,8 @@ export class Agent {
     markMutating: () => void,
     persistState: () => Promise<void>,
     trace?: TraceWriter,
-    policy?: SideEffectPolicy
+    policy?: SideEffectPolicy,
+    memory?: { project: ProjectMemory; error: ErrorMemory }
   ): Promise<"loop" | ChatMessage> {
     const key = repeatKey(call.name, call.arguments);
     const prior = state.repeatCalls[key];
@@ -928,9 +970,26 @@ export class Agent {
       for (const written of writtenPaths(call.name, args, context.workspace)) this.fileCache.invalidate(written);
     }
     await this.autoFillTaskState(call.name, args, toolResult, taskStateUpdater, context.workspace, trace);
+    let knownFix = "";
+    if (!toolResult.ok && memory) {
+      try {
+        const errorText = [toolResult.error, toolResult.output].filter(Boolean).join("\n");
+        const entry = await memory.error.lookup(errorText);
+        if (entry) {
+          knownFix = `\nKnown fix for this error (${entry.signature}): ${entry.fix}`;
+          await trace?.append("memory.retrieval", {
+            kind: "error",
+            signature: entry.signature,
+            fix: entry.fix
+          });
+        }
+      } catch {
+        // Memory lookup must never break tool dispatch.
+      }
+    }
     content = toolResult.ok
       ? toolResult.output
-      : `ERROR: ${toolResult.error ?? toolResult.output}`;
+      : `ERROR: ${toolResult.error ?? toolResult.output}${knownFix}`;
     content = truncateToolOutput(content, this.options.maxToolOutputChars);
     this.recordRepeat(state, key, content);
     return this.respondTool(sessionId, messages, call, content);
