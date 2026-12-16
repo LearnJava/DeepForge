@@ -1,15 +1,15 @@
 # DeepForge — Implementation Status
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
-**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage Review ещё не запускался — Stage 3 в процессе: 3.1–3.3 done).
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **131 automated tests pass.**
+**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage Review ещё не запускался — Stage 3 в процессе: 3.1–3.4 done).
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **137 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **131/131 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **137/137 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -28,6 +28,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 | `src/sdk.ts` | ✅ | `spawnDeepforge()` — process contract for supervisors |
 | `src/storage/session-store.ts` | ✅ | JSONL transcript, `.state.json`, usage, snapshots |
 | `src/task/*` | ✅ | TaskState + Evidence (3.3): atomic flat session files, updater, evidence ids |
+| `src/context/scanner.ts` | ✅ | Workspace Scanner (3.4): ignore rules, binary/large detection, language+manifest stats, limits, content-hash cache |
 | `src/tools/index.ts` + tools/* | ✅ | 9 tools incl. `update_task_state`, schema validation, path/symlink protection |
 | `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
 | `src/usage/*` | ✅ | usage normalization, price schedules, cost ledger |
@@ -36,10 +37,10 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Tests
 
-✅ **131 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **137 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget (7) + budget fail-closed (9:
 `tests/budget.test.ts`) + trace (6: `tests/trace.test.ts`) + task-state
-(10: `tests/task-state.test.ts`) + 6 real-process
+(10: `tests/task-state.test.ts`) + scanner (6: `tests/scanner.test.ts`) + 6 real-process
 integration tests
 (`tests/process/process.test.ts`) + 33 benchmark harness tests
 (`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
@@ -58,7 +59,8 @@ probes; report written to temp dir).
 |---|---|
 | `src/observability/*` (Stage 3.1) | ✅ done: trace writer + `trace-view` |
 | `src/task` (Stage 3.3) | ✅ done: TaskState + Evidence, updater, `update_task_state` |
-| `src/context` (Stage 3) | ❌ not started |
+| `src/context/scanner.ts` (Stage 3.4) | ✅ done: workspace scan, ignore rules, limits, content-hash cache, Rust workspace manifests |
+| `src/context` (Stage 3.5+) | ❌ not started |
 | `src/quality` (Stage 4) | ❌ not started |
 | `src/progress` (Stage 5) | ❌ not started |
 | `src/intelligence`, LSP (Stage 6) | ❌ not started |
@@ -179,6 +181,45 @@ probes; report written to temp dir).
 
 #### Следующий шаг
 - 3.4 Workspace Scanner (`feat/stage3-scanner`).
+
+### 3.4 Workspace Scanner — done (2026-12-16)
+
+#### Что сделано
+- `src/context/scanner.ts`: `scanWorkspace(root, options?)` → `WorkspaceInfo`
+  (`root`, `files[{path,language,size,hash,large,isTest}]`, `manifests`,
+  `languages` = counts, `totalFiles`, `truncated`).
+- Рекурсивный обход: `.gitignore` (корневой и вложенные) + `.deepforgeignore`
+  (root) с поддержкой `!`, `/`, `dir/`, `*`, `**`, `?`, `[...]`; skip
+  `.git`/`node_modules`/`target`/`dist`/`build`, symlink не обходятся.
+- Бинарные файлы пропускаются (NUL в первых 8KB); файлы
+  `> largeFileBytes` индексируются с `large: true`; язык по расширению/имени
+  + манифесты (`Cargo.toml`, `package.json`, `pyproject.toml`, `go.mod`, …);
+  Cargo workspace `[workspace] members` раскрывается в манифесты;
+  `isTest` по `*.test.*`/`*.spec.*`/`test_*`/`tests*/`/`__tests__/`.
+- Лимиты `maxFiles`/`maxDepth`/`timeoutMs` → остановка обхода и
+  `truncated: true`; content-hash sha256; опциональный `ScanCache`
+  (path → size+mtimeMs+hash) переиспользует hash неизменённых файлов.
+- `src/config.ts`: `DEEPFORGE_SCANNER_MAX_FILES` (20000),
+  `DEEPFORGE_SCANNER_MAX_DEPTH` (12), `DEEPFORGE_SCANNER_TIMEOUT_MS` (15000),
+  `DEEPFORGE_SCANNER_LARGE_FILE_BYTES` (524288) → `config.scanner`.
+- `tests/scanner.test.ts`: 6 обязательных тестов (gitignore, binaries, large,
+  limits+config env, rust workspace, incremental by hash).
+- `.env.example`: новые переменные сканера.
+
+#### Тестирование
+- `npm test` → 137/137 pass.
+- `npm run typecheck` → зелёный; `npm run build` → зелёный.
+
+#### Live-прогон
+- Не выполнялся: не требуется для unit-приёмки 3.4 (live-бенчмарк не
+  запускался, лимит токенов не расходовался).
+
+#### Открытые вопросы / блокеры
+- Нет. `scanWorkspace` пока не подключён к `Agent.run()` — по плану это
+  делается потребителями 3.5 (Repository Map) и 3.6 (Context Builder).
+
+#### Следующий шаг
+- 3.5 Repository Map (`feat/stage3-repo-map`).
 
 ## Known issues
 
