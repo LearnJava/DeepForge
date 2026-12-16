@@ -1,7 +1,7 @@
 # DeepForge — Implementation Status
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
-**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED; Stage 4: 4.1–4.6 done; S4-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M; Stage 5: 5.1–5.3 done; S5-REVIEW — L3 выполнен по ADR-013, verdict **FAIL**; Stage 6: 6.1–6.5 done, S6-REVIEW не начат; см. `benchmarks/reviews/stage-3/REPORT.md`, `benchmarks/reviews/stage-4/REPORT.md`, `benchmarks/reviews/stage-5/REPORT.md`, `docs/questions/S3-REVIEW.md`, `docs/questions/S4-REVIEW.md`, `docs/questions/S5-REVIEW.md`).
+**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED; Stage 4: 4.1–4.6 done; S4-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M; Stage 5: 5.1–5.3 done; S5-REVIEW — L3 выполнен по ADR-013, verdict **FAIL**; Stage 6: 6.1–6.5 done; S6-REVIEW — BLOCKED, live L3 не выполнялся (бюджет исчерпан, гейты требуют ADR); см. `benchmarks/reviews/stage-3/REPORT.md`, `benchmarks/reviews/stage-4/REPORT.md`, `benchmarks/reviews/stage-5/REPORT.md`, `benchmarks/reviews/stage-6/REPORT.md`, `docs/questions/S3-REVIEW.md`, `docs/questions/S4-REVIEW.md`, `docs/questions/S5-REVIEW.md`, `docs/questions/S6-REVIEW.md`).
 Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **255 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
@@ -96,11 +96,11 @@ benchmark single-writer lock (2: `tests/benchmark-lock.test.ts`).
 | Compaction test matrix (Stage 3.10) | ✅ done: 10 synthetic anchor sessions, reconciliation, forced hook (`benchmarks/compaction-recall/`) |
 | `src/quality` (Stage 4) | 🟡 4.1 done (diff-inspector); 4.2 done (test-discovery); 4.3 done (test-runner); 4.4 done (failure-classifier); 4.5 done (completion-verifier); 4.6 done (policy); S4-REVIEW BLOCKED (без live L3, бюджет 9.7M/10M) |
 | `src/progress` (Stage 5) | 🟡 5.1 done (progress tracker); 5.2 done (semantic loop detection); 5.3 done (next action controller); S5-REVIEW done — L3 verdict FAIL (targets/guards/veto, probes+wiring green; `benchmarks/reviews/stage-5/REPORT.md`) |
-| `src/intelligence`, LSP (Stage 6) | 🟡 6.1 done (`src/intelligence/symbols.ts`: regex Symbol Index Rust/TS, find/dependencies/dependents); 6.2 done (`src/intelligence/deps.ts`: граф импортов/модулей/use, транзитивный impact, связь с RepoMap); 6.3 done (`src/intelligence/test-map.ts`: test→source по имени/импортам/lcov, source→tests, `cargo test -p`); 6.4 done (`src/intelligence/lsp.ts`: read-only LSP, fallback на Symbol Index, guard/no workspace edit, конфиг intelligence); 6.5 done (`src/intelligence/tool-selector.ts`: re-read check + symbol/narrow selection, wired в `Agent.run()`, trace `symbolQuery`/`file.cache_hit`) |
+| `src/intelligence`, LSP (Stage 6) | 🟡 6.1 done (`src/intelligence/symbols.ts`: regex Symbol Index Rust/TS, find/dependencies/dependents); 6.2 done (`src/intelligence/deps.ts`: граф импортов/модулей/use, транзитивный impact, связь с RepoMap); 6.3 done (`src/intelligence/test-map.ts`: test→source по имени/импортам/lcov, source→tests, `cargo test -p`); 6.4 done (`src/intelligence/lsp.ts`: read-only LSP, fallback на Symbol Index, guard/no workspace edit, конфиг intelligence); 6.5 done (`src/intelligence/tool-selector.ts`: re-read check + symbol/narrow selection, wired в `Agent.run()`, trace `symbolQuery`/`file.cache_hit`); S6-REVIEW BLOCKED (без live L3; гейты Stage 6 требуют ADR, бюджет исчерпан; `benchmarks/reviews/stage-6/REPORT.md`) |
 | `src/memory`, project cache (Stage 7) | ❌ not started |
 | Benchmark harness (phase 0.3) | ✅ harness done |
 | Benchmark baseline (phase 0.4) | 🟡 partial-final (2026-12-16): 18 прогонов (9×2) и `REPORT.md` есть, цифры сверены с `report.json`; blocked/не снято — `run-2/*.bench-events.jsonl` не сохранены (known issue #13), повтор запрещён бюджетом ≈9.7M/10M (см. `REPORT.md`, `docs/questions/0.4.md` Addendum 5–6) |
-| Benchmark acceptance run engine (phase 0.5, `scripts/acceptance.ts`) | ✅ engine implemented (`src/benchmark/acceptance.ts` + CLI; `npm run acceptance -- --stage N`); S3-REVIEW и S4-REVIEW BLOCKED по бюджету (≈9.7M/10M, остаток ≈0.3M), candidate runs/traces отсутствуют; S5-REVIEW выполнен live L3 по ADR-013: verdict FAIL (`benchmarks/reviews/stage-5/REPORT.md`) |
+| Benchmark acceptance run engine (phase 0.5, `scripts/acceptance.ts`) | ✅ engine implemented (`src/benchmark/acceptance.ts` + CLI; `npm run acceptance -- --stage N`); S3-REVIEW и S4-REVIEW BLOCKED по бюджету (≈9.7M/10M, остаток ≈0.3M), candidate runs/traces отсутствуют; S5-REVIEW выполнен live L3 по ADR-013: verdict FAIL (`benchmarks/reviews/stage-5/REPORT.md`); S6-REVIEW BLOCKED без live L3 (бюджет не выделен, гейты Stage 6 невычислимы без ADR; `benchmarks/reviews/stage-6/REPORT.md`) |
 
 ## Stage 3 progress
 
@@ -1131,7 +1131,37 @@ benchmark single-writer lock (2: `tests/benchmark-lock.test.ts`).
   только в языке, поддержанном Symbol Index (Rust/TS).
 
 #### Следующий шаг
-- Stage 6 Review (`docs/stage6-review`).
+- S6-REVIEW Stage 6 Review (`docs/stage6-review`).
+
+### S6-REVIEW Stage 6 Review — BLOCKED (2026-12-17)
+
+#### Что сделано
+- Владелец выбрал вариант A: зафиксировать пункт как BLOCKED без live-прогонов
+  сверх предохранителя 10M токенов.
+- Создан отчёт-заглушка `benchmarks/reviews/stage-6/REPORT.md` с фактическими
+  причинами блокера (без выдуманных метрик/verdict); эскалация и resolution —
+  в `docs/questions/S6-REVIEW.md`.
+- Указатель `STAGE6-TASKS.md:69` удалён из `STATUS-P1.md`.
+
+#### Тестирование
+- `npm test` → 255/255 pass (изменения только документационные);
+  `npm run typecheck` и `npm run build` — см. гейт ветки.
+
+#### Live-прогон
+- Не выполнялся: общий предохранитель 10M токенов исчерпан (≈9.7M) без
+  отдельного бюджета на S6-REVIEW; дополнительно pre-registered гейты Stage 6
+  требуют ADR до прогонов (`<stage5`/`<=budget` не поддерживаются движком,
+  метрики `toolCallsToRootCause`/`indexTime` отсутствуют, baseline не
+  определён). Stage 6 не принят по L3.
+
+#### Открытые вопросы / блокеры
+- Блокер: дополнительный live-бюджет (свежий baseline N=2 + candidate N=3,
+  ориентировочно ≈16–18M токенов), ADR по формулам/порогам/baseline Stage 6 и
+  исправление `gates.json`/экстрактора метрик; формальный
+  `benchmarks/reviews/stage-6/probes.json` (L2, без токенов).
+
+#### Следующий шаг
+- Stage 7.1 по `STATUS-P1.md` (`feat/stage7-...`) — по указателю очереди.
 
 ## Known issues
 
