@@ -6,6 +6,7 @@ import { loadAllTasks, type BenchmarkTask } from "../src/benchmark/task-schema.j
 import { runBenchmarkTask, taskErrorResult, type RunnerOptions } from "../src/benchmark/runner.js";
 import { buildReport, writeReport } from "../src/benchmark/report.js";
 import type { TaskRunResult } from "../src/benchmark/report.js";
+import { acquireBenchmarkLock } from "../src/benchmark/run-lock.js";
 
 /**
  * Benchmark CLI (plan 0.3):
@@ -59,6 +60,19 @@ async function selectTasks(args: ReturnType<typeof parseArgs>): Promise<Benchmar
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const tasks = await selectTasks(args);
+  const lock = acquireBenchmarkLock(REPO_ROOT, args.tag);
+  const release = () => lock.release();
+  process.once("exit", release);
+  process.once("SIGINT", () => { release(); process.exit(130); });
+  process.once("SIGTERM", () => { release(); process.exit(143); });
+  try {
+    await runBenchmark(args, tasks);
+  } finally {
+    release();
+  }
+}
+
+async function runBenchmark(args: ReturnType<typeof parseArgs>, tasks: BenchmarkTask[]): Promise<void> {
   console.log(`Benchmark: ${tasks.length} task(s), tag=${args.tag}, mode=${args.inprocess ? "inprocess" : "subprocess"}`);
 
   const results: TaskRunResult[] = [];
