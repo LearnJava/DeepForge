@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 67 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 100 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -20,7 +20,7 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 67 tota
   streaming (не реализован), malformed tool_call arguments от провайдера,
   сетевые ошибки (DNS/connection reset) отдельно от 5xx.
 
-## tests/runtime/agent.test.ts (10 tests)
+## tests/runtime/agent.test.ts (9 tests)
 - Тестируемые src-модули: `src/runtime/agent.ts` (`Agent.run`).
 - Защищённое поведение: completed по финальному тексту; tool-call round-trip
   (tool-сообщение с tool_call_id в следующем запросе); unknown tool → error
@@ -105,6 +105,24 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 67 tota
 - Не защищено: SIGINT-graceful path на POSIX (здесь Windows);
   одновременный stale-recovery двух процессов; PID-reuse сценарий;
   stdout/stderr содержимое детально (только exit codes и файлы).
+
+## tests/benchmark.test.ts (33 tests)
+- Тестируемые src-модули: `src/benchmark/task-schema.ts`, `runner.ts`,
+  `metrics.ts`, `report.ts`.
+- Защищённое поведение: валидация схемы задач (9 задач + отказ невалидным);
+  known-good/known-bad патчи (калибровка acceptance checks); метрики из
+  синтетического трейса; детерминированная fixture-изоляция; `falseCompletion`;
+  `reReadRatio`; `cwd: repoRoot` независимо от `dist`; activity invariant
+  (нет артефактов / 0 запросов → `status:"error"`); невакуумность задач;
+  guard ≠ proof; manual-gated; инъекция verify-файлов и очистка до агента;
+  patch-снимок до post-инъекции; `resolveCloneUrl` (7 форм); запись JSON+MD;
+  плоский и nested `tool_calls`; golden-counts по реальному run-1
+  `hard-resume-01`; `repeatedActions` по (name,args,result); различение
+  TIMEOUT и exit code; timeout из `params`; изоляция ошибки подготовки
+  workspace (`error`-результат, отчёт пишется); kill boundary и actual count.
+- Не защищено: live-провайдер (только mock/ручные прогоны), реальные
+  внешние репозитории в CI, сетевые ретраи git, полная семантика
+  `reReadRatio` при разных границах kill.
 
 ## tests/runtime/hardening.test.ts — см. выше.
 

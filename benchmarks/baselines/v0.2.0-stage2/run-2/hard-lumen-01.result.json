@@ -1,0 +1,62 @@
+{
+  "taskId": "hard-lumen-01",
+  "difficulty": "hard",
+  "status": "max_turns_reached",
+  "success": false,
+  "pendingManual": true,
+  "diffPath": "C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-hard-lumen-01-WHIM1h\\bench-diff.patch",
+  "metrics": {
+    "taskId": "hard-lumen-01",
+    "success": false,
+    "tokens": {
+      "in": 1727757,
+      "out": 15656,
+      "cached": 1667072
+    },
+    "costUsd": null,
+    "requests": 40,
+    "toolCalls": 47,
+    "repeatedActions": 0,
+    "latencyMs": 2598907,
+    "regression": false,
+    "filesRead": 13,
+    "filesModified": 0,
+    "testRuns": 0,
+    "stepsToCompletion": 40,
+    "contextCompactions": 0,
+    "reReadRatio": 0,
+    "falseCompletion": false,
+    "errors": []
+  },
+  "preChecks": [
+    {
+      "id": "lumen-crates-tests",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 101\n   Compiling cursor-icon v1.2.0\n   Compiling dpi v0.1.2\n   Compiling fnv v1.0.7\n   Compiling glow v0.13.1\n   Compiling imgref v1.12.1\n   Compiling lumen-html-parser v0.5.0 (C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-hard-lumen-01-WHIM1h\\crates\\engine\\html-parser)\n   Compiling lumen-font v0.5.0 (C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-hard-lumen-01-WHIM1h\\crates\\engine\\font)\n   Compiling femtovg v0.9.2\n   Compiling lumen-av1 v0.5.0 (C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-hard-lumen-01-WHIM1h\\crates\\engine\\av1)\n   Compiling lumen-image v0.5.0 (C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-hard-lumen-01-WHIM1h\\crates\\engine\\image)\n   Compiling lumen-layout v0.5.0 (C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-hard-lumen-01-WHIM1h\\crates\\engine\\layout)\n   Compiling lumen-paint v0.5.0 (C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-hard-lumen-01-WHIM1h\\crates\\engine\\paint)\n    Finished `test` profile [optimized + debuginfo] target(s) in 16m 53s\n     Running unittests src\\lib.rs (target\\debug\\deps\\lumen_layout-cdd3f738c91c467e.exe)\nerror: test failed, to rerun pass `-p lumen-layout --lib`"
+    },
+    {
+      "id": "repro-manual",
+      "type": "manual",
+      "passed": null,
+      "detail": "WPT css-tables tentative tests; verify in stage review"
+    }
+  ],
+  "postChecks": [
+    {
+      "id": "lumen-crates-tests",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 101\ncollapse model ignores empty-cells: empty cell bg stays\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    display_list::text_and_images::empty_cells_hide_ignored_under_border_collapse\n\ntest result: FAILED. 1547 passed; 1 failed; 4 ignored; 0 measured; 0 filtered out; finished in 42.05s\n\n\n    Finished `test` profile [optimized + debuginfo] target(s) in 10.17s\n     Running unittests src\\lib.rs (target\\debug\\deps\\lumen_layout-cdd3f738c91c467e.exe)\n     Running tests\\all.rs (target\\debug\\deps\\all-e74da2451fc7850f.exe)\n     Running unittests src\\lib.rs (target\\debug\\deps\\lumen_paint-33e06f8037571aec.exe)\nerror: test failed, to rerun pass `-p lumen-paint --lib`"
+    },
+    {
+      "id": "repro-manual",
+      "type": "manual",
+      "passed": null,
+      "detail": "WPT css-tables tentative tests; verify in stage review"
+    }
+  ],
+  "sessionId": "bench-hard-lumen-01-mxq7l3iz",
+  "workspace": "C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-hard-lumen-01-WHIM1h",
+  "wallClockMs": 2598925
+}

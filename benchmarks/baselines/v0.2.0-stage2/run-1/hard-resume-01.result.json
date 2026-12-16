@@ -56,5 +56,7 @@
   ],
   "sessionId": "bench-hard-resume-01-mxq2txqj",
   "workspace": "C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-hard-resume-01-jMLDif",
-  "wallClockMs": 762110
+  "wallClockMs": 762110,
+  "killBoundaryLines": 12,
+  "killAtToolActivityActual": 12
 }
