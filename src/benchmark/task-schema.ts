@@ -13,6 +13,8 @@ export const acceptanceCheckSchema = z.object({
   id: z.string().min(1),
   type: z.enum(["file-exists", "file-contains", "test-passes", "command-exits-zero", "diff-contains", "manual"]),
   description: z.string(),
+  /** "proof" gates success; "guard" only feeds regression. Default "proof". */
+  role: z.enum(["proof", "guard"]).default("proof"),
   params: z.record(z.unknown()).default({})
 });
 

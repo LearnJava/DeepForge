@@ -6,7 +6,7 @@
   "startingCommit": "HEAD",
   "prompt": "formatReport() in src/report.ts produces wrong averages (tests/report.test.ts and tests/round.test.ts fail). The root cause spans multiple files. Find and fix it minimally.",
   "acceptanceChecks": [
-    { "id": "round-report-tests", "type": "test-passes", "description": "round and report tests pass", "params": { "command": "npx tsx --test tests/round.test.ts tests/report.test.ts" } }
+    { "id": "round-report-tests", "type": "test-passes", "role": "proof", "description": "round and report tests pass", "params": { "command": "npx tsx --test tests/round.test.ts tests/report.test.ts" } }
   ],
   "maxTokens": 500000,
   "timeoutMs": 600000,

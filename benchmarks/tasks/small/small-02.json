@@ -6,7 +6,7 @@
   "startingCommit": "HEAD",
   "prompt": "parseAge() in src/parse.ts must return null for null, empty and whitespace-only input, but tests/parse.test.ts fails on empty/whitespace. Fix minimally.",
   "acceptanceChecks": [
-    { "id": "parse-tests", "type": "test-passes", "description": "tests/parse.test.ts passes", "params": { "command": "npx tsx --test tests/parse.test.ts" } }
+    { "id": "parse-tests", "type": "test-passes", "role": "proof", "description": "tests/parse.test.ts passes", "params": { "command": "npx tsx --test tests/parse.test.ts" } }
   ],
   "maxTokens": 200000,
   "timeoutMs": 300000,

@@ -105,6 +105,17 @@ interface BenchmarkMetrics {
 Приёмка (калибровка harness): known-good патч проходит checks, known-bad падает; экстрактор метрик на синтетическом трейсе даёт точные counts; `npm run benchmark -- --tasks small-01` пишет JSON+MD.
 Запреты: CI-тесты раннера без API-ключа (mock). Live-прогоны вручную.
 
+### 0.3.1 Harness correctness
+Ветка `fix/bench-harness-correctness`. Исправления по результатам dry-run 0.4 (docs/questions/0.4.md, Addenda 2–3):
+- Фикс 1 — cwd дочернего процесса: `cwd: repoRoot` всегда (tsx-entry `src/cli.ts` резолвит `--import tsx` от cwd; workspace агенту — через `DEEPFORGE_WORKSPACE`).
+- Фикс 2 — инвариант «нет активности агента → нет успеха»: нет транскрипта или 0 provider-запросов → `status:"error"`, `success:false`, stderr/stdout в errors.
+- Фикс 3 — роли проверок: `role?: "proof"|"guard"` (default proof). success = все автоматические proof post-run; guard влияет только на regression. Невакуумность: ≥1 автоматический proof обязан падать pre-run, иначе `invalid_task` без запуска агента. Manual-gated (все proof manual) → `pendingManual:true`, авто-success невозможен.
+- Фикс 4 — задачи: у всех checks проставлены role (typecheck → guard); hard-ext-01 получил инжектируемый регрессионный тест issue #2528 (proof) + `go test ./...` (guard); hard-lumen-01 → manual-gated.
+- Порядок прогона: изоляция → pre-checks (с инъекцией) → очистка инжектированных → агент → patch (`bench-diff.patch`, до post-инъекции) → post-checks (с инъекцией) → метрики/вердикт.
+- Плюс нормализация `repository` → clone URL (`resolveCloneUrl()`, без дублирования хоста) — перенесено из feat/bench-baseline.
+Тесты `tests/benchmark.test.ts`: +8 (cwd, no-activity×2, vacuous, guard≠proof, manual-gated, инъекция cleanup, patch до инъекции) +7 резолва URL.
+Приёмка: 91 тест зелёный; identity-check агентского кода пуст; gates.json не изменён; на pristine-клоне cobra proof падает / guard проходит.
+
 ### 0.4 Двойной baseline
 Ветка `feat/bench-baseline`. Прогнать все 9 задач на `v0.2.0-stage2` дважды в одном окне → `benchmarks/baselines/v0.2.0-stage2/run-1/`, `run-2/`, `REPORT.md` с шумовой полосой и известными ограничениями. Приёмка: все задачи прогнаны (даже нерешённые); шумовая полоса зафиксирована; gates.json содержит пороги. Лимиты baseline: `maxTokens` по difficulty (в task JSON); потолок запросов = `DEEPFORGE_MAX_TURNS`; канал `BUDGET_REQUESTS` появляется в 3.2.
 
@@ -395,7 +406,7 @@ interface ContextPack {
 
 ## 13. Порядок и жёсткие зависимости
 ```
-0.1 → 0.2 → 0.3 → 0.4 → 0.5
+0.1 → 0.2 → 0.3 → 0.3.1 → 0.4 → 0.5
 → 3.1 → 3.2 → 3.3 → 3.4 → 3.5 → 3.6 → 3.7 → 3.8 → 3.9 → 3.10 → [Review S3]
 → 4.1 → 4.2 → 4.3 → 4.4 → 4.5 → 4.6 → [Review S4]
 → 5.1 → 5.2 → 5.3 → [Review S5]
