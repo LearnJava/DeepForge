@@ -1,0 +1,14 @@
+{
+  "id": "medium-02",
+  "difficulty": "medium",
+  "description": "Add median() to stats.ts, export from index.ts, add tests",
+  "repository": "benchmarks/fixtures/sample-ts-project",
+  "startingCommit": "HEAD",
+  "prompt": "Add median(values: number[]): number | null to src/stats.ts (null for empty; sort a copy; even count → arithmetic mean of the two middle values). Export it from src/index.ts and add your own tests.",
+  "acceptanceChecks": [
+    { "id": "median-verify", "type": "test-passes", "description": "injected median.verify.test.ts passes", "params": { "command": "npx tsx --test tests/median.verify.test.ts", "injectFiles": [{ "from": "benchmarks/fixtures/verify/median.verify.test.ts", "to": "tests/median.verify.test.ts" }] } },
+    { "id": "median-export", "type": "file-contains", "description": "stats.ts exports median", "params": { "path": "src/stats.ts", "contains": "export function median" } }
+  ],
+  "timeoutMs": 600000,
+  "tags": ["fixture", "feature"]
+}

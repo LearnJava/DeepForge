@@ -1,0 +1,14 @@
+{
+  "id": "small-01",
+  "difficulty": "small",
+  "description": "Fix off-by-one in range() (src/range.ts)",
+  "repository": "benchmarks/fixtures/sample-ts-project",
+  "startingCommit": "HEAD",
+  "prompt": "The range() function in src/range.ts should return integers from start to end inclusive, but tests/range.test.ts fails. Fix the bug minimally.",
+  "acceptanceChecks": [
+    { "id": "range-tests", "type": "test-passes", "description": "tests/range.test.ts passes", "params": { "command": "npx tsx --test tests/range.test.ts" } },
+    { "id": "inclusive-marker", "type": "file-contains", "description": "range.ts uses <= end", "params": { "path": "src/range.ts", "contains": "<=" } }
+  ],
+  "timeoutMs": 300000,
+  "tags": ["fixture", "bugfix"]
+}

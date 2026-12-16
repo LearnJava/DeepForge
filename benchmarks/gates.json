@@ -1,0 +1,38 @@
+{
+  "runsPerTask": 3,
+  "noiseBandFromBaselineDoubleRun": true,
+  "overheadBudget": { "stage3SmallTokens": 0.10, "stage4Turns": 0.25 },
+  "stages": {
+    "3": {
+      "probes": { "resumeReReadRatioMax": 0.20, "compactionRecall": "10/10", "corruptStateFailsSafe": true },
+      "targets": { "repeatedActionsDelta": "<0 beyond noise", "reReadRatioDelta": "<0" },
+      "guards": { "smallSuccess": ">=baseline", "smallTokens": "<=baseline*1.10" },
+      "wiring": ["taskstate.updated", "context.compacted", "resume"]
+    },
+    "4": {
+      "probes": { "falseCompletion": 0, "danglingEvidenceBlocks": true, "outOfScopeBlocks": true },
+      "targets": { "evidenceCoverage": 1.0, "regressionRate": "<=baseline" },
+      "guards": { "completionRateSmallMedium": "not collapsed", "turns": "<=baseline*1.25" },
+      "wiring": ["completion.checked", "test.run"]
+    },
+    "5": {
+      "probes": { "stallChangesStrategy": true, "healthyRunNoFalsePositive": true },
+      "targets": { "repeatedActionsHardReduction": ">=0.30", "noProgressTokenShare": "<0" },
+      "guards": { "successRate": ">=baseline", "falseInterventions": "<=threshold" },
+      "wiring": ["loop.detected", "strategyChangeAfterLoop"]
+    },
+    "6": {
+      "probes": { "lspFallback": true, "indexInvalidation": true, "shouldRereadBlocks": true },
+      "targets": { "toolCallsToRootCause": "<stage5", "filesRead": "<stage5" },
+      "guards": { "hardSuccess": ">=baseline", "indexTime": "<=budget", "tokens": "<=baseline" },
+      "wiring": ["symbolQuery", "file.cache_hit"]
+    },
+    "7": {
+      "probes": { "staleCacheMisses": true, "hypothesisMemoryRejected": true, "noSecrets": true },
+      "targets": { "tokensCostReductionMediumHard": ">=0.15", "providerCachedTokens": ">baseline" },
+      "guards": { "successRate": "parity within noise", "recall": "10/10", "overheadReclaimed": true },
+      "wiring": ["cache.hit", "memory.retrieval"]
+    }
+  },
+  "final": { "cost": "<=baseline", "success": ">=baseline", "falseCompletion": 0, "taskVeto": 0 }
+}

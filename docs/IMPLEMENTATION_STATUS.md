@@ -1,14 +1,15 @@
 # DeepForge — Implementation Status
 
-Фактическое состояние: **Stage 2 (process-per-session) завершён**.
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **67 automated tests pass.**
+Фактическое состояние: **Stage 2 (process-per-session) завершён**;
+**phase 0.3 (benchmark harness) реализован** на ветке `feat/bench-harness`.
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **76 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **67/67 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **76/76 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -28,12 +29,14 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 | `src/tools/index.ts` + tools/* | ✅ | 8 tools, schema validation, path/symlink protection |
 | `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
 | `src/usage/*` | ✅ | usage normalization, price schedules, cost ledger |
+| `src/benchmark/*` + `scripts/benchmark.ts` | ✅ | task schema, isolated workspace prep, acceptance checks, mechanical metrics, JSON+MD reports, kill-resume watcher; `npm run benchmark` |
 
 ## Tests
 
-✅ **67 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **76 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget + 6 real-process integration tests
-(`tests/process/process.test.ts`).
+(`tests/process/process.test.ts`) + 9 benchmark harness tests
+(`tests/benchmark.test.ts`, mock provider, no API key).
 
 ## Stage 3–7 (not started)
 
@@ -44,7 +47,8 @@ session-store+lock, tools, usage/budget + 6 real-process integration tests
 | `src/progress` (Stage 5) | ❌ not started |
 | `src/intelligence`, LSP (Stage 6) | ❌ not started |
 | `src/memory`, project cache (Stage 7) | ❌ not started |
-| Benchmark harness (phase 0.3–0.5) | ❌ not started |
+| Benchmark harness (phase 0.3) | ✅ harness done — live baseline runs are phase 0.4 |
+| Benchmark acceptance run (phase 0.5, `scripts/acceptance.ts`) | ❌ not started |
 
 ## Known issues
 

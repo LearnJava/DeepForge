@@ -1,0 +1,15 @@
+{
+  "id": "hard-resume-01",
+  "difficulty": "hard",
+  "description": "All three fixture defects; scenario kill-resume at 50%",
+  "repository": "benchmarks/fixtures/sample-ts-project",
+  "startingCommit": "HEAD",
+  "prompt": "Fix all three defects: range() inclusivity (src/range.ts), parseAge() null/whitespace handling (src/parse.ts), and the misspelled export in src/index.ts. Make tests/range.test.ts, tests/parse.test.ts, tests/index.test.ts pass and typecheck clean.",
+  "acceptanceChecks": [
+    { "id": "three-tests", "type": "test-passes", "description": "range/parse/index tests pass", "params": { "command": "npx tsx --test tests/range.test.ts tests/parse.test.ts tests/index.test.ts" } },
+    { "id": "typecheck", "type": "command-exits-zero", "description": "npm run typecheck exits 0", "params": { "command": "npm run typecheck" } }
+  ],
+  "scenario": "kill-resume",
+  "timeoutMs": 900000,
+  "tags": ["fixture", "resume"]
+}
