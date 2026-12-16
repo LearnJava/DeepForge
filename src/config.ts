@@ -6,6 +6,7 @@ import { DEFAULT_POLICIES, type PermissionConfig } from "./runtime/permissions.j
 import { DEFAULT_LAYER_BUDGETS } from "./context/budgeter.js";
 import type { ContextLayer, LayerBudgets } from "./context/types.js";
 import { DEFAULT_TEST_TIMEOUT_MS } from "./quality/test-runner.js";
+import { DEFAULT_FORBIDDEN_PATHS } from "./quality/policy.js";
 import type { Budget, PermissionCategory, PermissionPolicy } from "./types.js";
 
 const policySchema = z.enum(["deny", "ask", "allow", "session"]);
@@ -40,6 +41,9 @@ const schema = z.object({
   DEEPFORGE_QUALITY_TEST_TIMEOUT_MS: z.coerce.number().int().positive().default(DEFAULT_TEST_TIMEOUT_MS),
   DEEPFORGE_QUALITY_ENABLED: z.string().default("true"),
   DEEPFORGE_QUALITY_MAX_VERIFICATION_RETRIES: z.coerce.number().int().nonnegative().default(3),
+  DEEPFORGE_QUALITY_FORBIDDEN_PATHS: z.string().default(JSON.stringify(DEFAULT_FORBIDDEN_PATHS)),
+  DEEPFORGE_QUALITY_ALLOWED_PATHS: z.string().default(""),
+  DEEPFORGE_QUALITY_ALLOWED_COMMANDS: z.string().default(""),
   DEEPFORGE_PERMISSION_READ: policySchema.default("allow"),
   DEEPFORGE_PERMISSION_WRITE: policySchema.default("ask"),
   DEEPFORGE_PERMISSION_EXECUTE: policySchema.default("ask"),
@@ -82,6 +86,9 @@ export interface AppConfig {
     testTimeoutMs: number;
     enabled: boolean;
     maxVerificationRetries: number;
+    forbiddenPaths: string[];
+    allowedPaths?: string[];
+    allowedCommands?: string[];
   };
 }
 
@@ -120,6 +127,20 @@ function parseBool(raw: string): boolean {
   return !/^(false|0|off|no)$/i.test(raw.trim());
 }
 
+function parseStringArrayEnv(name: string, raw: string): string[] | undefined {
+  if (!raw.trim()) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(`${name} must be valid JSON.`);
+  }
+  if (!Array.isArray(parsed) || parsed.some(value => typeof value !== "string")) {
+    throw new Error(`${name} must be a JSON array of strings.`);
+  }
+  return parsed;
+}
+
 /**
  * Loads `.deepforge/config.json` from the workspace. Keys use the same names
  * as environment variables (DEEPSEEK_*, DEEPFORGE_*). Secrets must NOT be
@@ -147,6 +168,10 @@ export function loadConfig(cwd = process.cwd()): AppConfig {
     Object.entries(process.env).filter(([, v]) => v !== undefined)
   ) as Record<string, string>;
   const env = schema.parse({ ...fileConfig, ...definedEnv });
+  const forbiddenPaths = parseStringArrayEnv("DEEPFORGE_QUALITY_FORBIDDEN_PATHS", env.DEEPFORGE_QUALITY_FORBIDDEN_PATHS)
+    ?? DEFAULT_FORBIDDEN_PATHS;
+  const allowedPaths = parseStringArrayEnv("DEEPFORGE_QUALITY_ALLOWED_PATHS", env.DEEPFORGE_QUALITY_ALLOWED_PATHS);
+  const allowedCommands = parseStringArrayEnv("DEEPFORGE_QUALITY_ALLOWED_COMMANDS", env.DEEPFORGE_QUALITY_ALLOWED_COMMANDS);
   return {
     apiKey: env.DEEPSEEK_API_KEY,
     baseUrl: env.DEEPSEEK_BASE_URL.replace(/\/+$/, ""),
@@ -189,7 +214,10 @@ export function loadConfig(cwd = process.cwd()): AppConfig {
     quality: {
       testTimeoutMs: env.DEEPFORGE_QUALITY_TEST_TIMEOUT_MS,
       enabled: parseBool(env.DEEPFORGE_QUALITY_ENABLED),
-      maxVerificationRetries: env.DEEPFORGE_QUALITY_MAX_VERIFICATION_RETRIES
+      maxVerificationRetries: env.DEEPFORGE_QUALITY_MAX_VERIFICATION_RETRIES,
+      forbiddenPaths,
+      ...(allowedPaths !== undefined ? { allowedPaths } : {}),
+      ...(allowedCommands !== undefined ? { allowedCommands } : {})
     }
   };
 }

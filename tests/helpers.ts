@@ -72,7 +72,13 @@ export function makeAgent(opts: {
   traceEnabled?: boolean;
   forceCompaction?: () => boolean | Promise<boolean>;
   costEstimator?: (usage: Usage, model: string) => number | undefined;
-  quality?: { enabled: boolean; maxVerificationRetries: number };
+  quality?: {
+    enabled: boolean;
+    maxVerificationRetries: number;
+    forbiddenPaths?: string[];
+    allowedPaths?: string[];
+    allowedCommands?: string[];
+  };
   policies?: Partial<Record<import("../src/types.js").PermissionCategory, import("../src/types.js").PermissionPolicy>>;
 }) {
   const store = opts.store ?? new SessionStore(opts.workspace);

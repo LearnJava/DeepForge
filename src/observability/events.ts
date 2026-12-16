@@ -12,6 +12,7 @@ export type TraceEventType =
   | "progress.stalled"
   | "completion.checked"
   | "test.run"
+  | "policy.violation"
   | "budget.cost_unknown"
   | "budget.exceeded"
   | "resume.mismatch"

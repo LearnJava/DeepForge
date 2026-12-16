@@ -54,6 +54,7 @@ import {
 import type { ContextPack, LayerBudgets } from "../context/types.js";
 import { inspectDiff, type DiffAnalysis } from "../quality/diff-inspector.js";
 import { formatCompletionFeedback, verifyCompletion } from "../quality/completion-verifier.js";
+import { SideEffectPolicy } from "../quality/policy.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -105,6 +106,9 @@ export interface AgentOptions {
   quality?: {
     enabled: boolean;
     maxVerificationRetries: number;
+    forbiddenPaths?: string[];
+    allowedPaths?: string[];
+    allowedCommands?: string[];
   };
   /** Called when a tool needs user confirmation. */
   askUser: (toolName: string, category: PermissionCategory, description: string, preview?: string) => Promise<ApprovalAnswer>;
@@ -196,6 +200,13 @@ export class Agent {
     };
     const compactionThreshold = contextConfig.compactionThreshold ?? DEFAULT_COMPACTION_THRESHOLD;
     const qualityConfig = this.options.quality ?? { enabled: false, maxVerificationRetries: 3 };
+    const policy = qualityConfig.enabled
+      ? new SideEffectPolicy({
+        ...(qualityConfig.forbiddenPaths ? { forbiddenPaths: qualityConfig.forbiddenPaths } : {}),
+        ...(qualityConfig.allowedPaths ? { allowedPaths: qualityConfig.allowedPaths } : {}),
+        ...(qualityConfig.allowedCommands ? { allowedCommands: qualityConfig.allowedCommands } : {})
+      })
+      : undefined;
     let verificationAttempts = 0;
     if (contextConfig.enabled) {
       const pack = await this.buildContext(task, taskStateUpdater, contextConfig);
@@ -445,7 +456,7 @@ export class Agent {
         const isOverflow = overflow.includes(call);
         const toolMessage = isOverflow
           ? await this.respondTool(sessionId, messages, call, `Tool call limit per turn exceeded (${this.options.maxToolCallsPerTurn}).`)
-          : await this.dispatchTool(sessionId, messages, toolContext, call, state, taskStateUpdater, () => { state.mutatingToolUsed = true; }, persistState, trace);
+          : await this.dispatchTool(sessionId, messages, toolContext, call, state, taskStateUpdater, () => { state.mutatingToolUsed = true; }, persistState, trace, policy);
         if (toolMessage === "loop") {
           await trace?.append("loop.detected", { turn, name: call.name, callId: call.id });
           return finish("failed", loopMessage(call), turn + 1);
@@ -522,7 +533,8 @@ export class Agent {
     taskStateUpdater: TaskStateUpdater,
     markMutating: () => void,
     persistState: () => Promise<void>,
-    trace?: TraceWriter
+    trace?: TraceWriter,
+    policy?: SideEffectPolicy
   ): Promise<"loop" | ChatMessage> {
     const key = repeatKey(call.name, call.arguments);
     const prior = state.repeatCalls[key];
@@ -559,6 +571,24 @@ export class Agent {
       content = `Argument validation failed: ${detail}`;
       this.recordRepeat(state, key, content);
       return this.respondTool(sessionId, messages, call, content);
+    }
+
+    // Side-effect policy sits on top of the permission gate: blocked calls never
+    // reach an approval prompt or execution.
+    if (policy) {
+      const policyDecision = policy.checkToolCall(call.name, args, context.workspace);
+      if (!policyDecision.allowed) {
+        await trace?.append("policy.violation", {
+          callId: call.id,
+          tool: call.name,
+          kind: policyDecision.kind,
+          target: policyDecision.target,
+          reason: policyDecision.reason
+        });
+        content = `Blocked by side-effect policy: ${policyDecision.reason}`;
+        this.recordRepeat(state, key, content);
+        return this.respondTool(sessionId, messages, call, content);
+      }
     }
 
     // Central permission gate.
