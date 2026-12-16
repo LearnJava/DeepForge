@@ -2,14 +2,14 @@
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
 **phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M, см. `benchmarks/reviews/stage-3/REPORT.md` и `docs/questions/S3-REVIEW.md`).
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **178 automated tests pass.**
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **183 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **178/178 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **183/183 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -35,6 +35,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 | `src/context/compaction.ts` | ✅ | Structured compaction (3.8): threshold/resume/manual triggers, TaskState extraction via Updater, L5 summary, fail-closed anchor validation, `context.compacted` with `dropped[]`; reconciliation vs last 20 messages + expanded anchors (3.10) |
 | `src/context/resume.ts` | ✅ | Resume/Recovery (3.9): TaskState+Evidence → ContextPack first user message, plan mismatch detection, unconfirmed side-effect injection, ruled-out file read guard |
 | `src/quality/diff-inspector.ts` | ✅ | Diff Inspector (4.1): unstaged+staged git diff, hunk parsing, in/out-of-scope сверка с changedFiles/планом, suspicious (500+ строк, forbidden paths), Evidence `diff` |
+| `src/quality/test-discovery.ts` | ✅ | Test Discovery (4.2): cargo workspace `-p`, npm test (node:test/vitest/jest), pytest, go test; команды + тестовые файлы, связь с changedFiles; не запускает |
 | `src/tools/index.ts` + tools/* | ✅ | 9 tools incl. `update_task_state`, schema validation, path/symlink protection |
 | `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
 | `src/usage/*` | ✅ | usage normalization, price schedules, cost ledger |
@@ -43,13 +44,13 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Tests
 
-✅ **178 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **183 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget (7) + budget fail-closed (9:
 `tests/budget.test.ts`) + trace (6: `tests/trace.test.ts`) + task-state
 (10: `tests/task-state.test.ts`) + scanner (6: `tests/scanner.test.ts`) +
 repo-map (3: `tests/repo-map.test.ts`) + context-builder (8:
 `tests/context-builder.test.ts`) + file-cache (3: `tests/file-cache.test.ts`) +
-compaction (17: `tests/compaction.test.ts`) + resume (6: `tests/resume.test.ts`) + diff-inspector (4: `tests/diff-inspector.test.ts`) + 6 real-process
+compaction (17: `tests/compaction.test.ts`) + resume (6: `tests/resume.test.ts`) + diff-inspector (4: `tests/diff-inspector.test.ts`) + test-discovery (5: `tests/test-discovery.test.ts`) + 6 real-process
 integration tests
 (`tests/process/process.test.ts`) + 33 benchmark harness tests
 (`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
@@ -75,7 +76,7 @@ probes; report written to temp dir).
 | `src/context/compaction.ts` (Stage 3.8) | ✅ done: structured compaction, anchor validation fail-closed, `context.compacted` with `dropped[]` |
 | `src/context/resume.ts` (Stage 3.9) | ✅ done: TaskState+Evidence resume ContextPack, `resume.mismatch`, write-ahead `tool.intent`, unconfirmed side effects, ruled-out guard |
 | Compaction test matrix (Stage 3.10) | ✅ done: 10 synthetic anchor sessions, reconciliation, forced hook (`benchmarks/compaction-recall/`) |
-| `src/quality` (Stage 4) | 🟡 4.1 done (diff-inspector); 4.2–4.6 not started |
+| `src/quality` (Stage 4) | 🟡 4.1 done (diff-inspector); 4.2 done (test-discovery); 4.3–4.6 not started |
 | `src/progress` (Stage 5) | ❌ not started |
 | `src/intelligence`, LSP (Stage 6) | ❌ not started |
 | `src/memory`, project cache (Stage 7) | ❌ not started |
@@ -522,6 +523,39 @@ probes; report written to temp dir).
 
 #### Следующий шаг
 - 4.2 Test Discovery (`feat/stage4-test-discovery`).
+
+### 4.2 Test Discovery — done (2026-12-16)
+
+#### Что сделано
+- `src/quality/test-discovery.ts`: `discoverTests(workspace, { changedFiles? })`
+  возвращает `{ commands, testFiles, changedFileTests }`, ничего не запуская.
+  Сканирование — через `scanWorkspace` (3.4).
+- Детект фреймворков: Cargo (root workspace `members` → `cargo test -p <package>`
+  по каждому члену; одиночный крейт → `cargo test`), Node по `package.json`
+  (`vitest`/`jest` по зависимостям или test-скрипту, иначе `node:test` по
+  `--test`/`node:test`; команда `npm test`), `pytest` (конфиг или
+  python-тесты), `go test ./...` по каждому `go.mod`.
+- Связь с `changedFiles`: изменённый тестовый файл маппится сам на себя,
+  иначе подбираются тестовые файлы, чьё имя содержит stem изменённого файла
+  (`src/math.ts` → `tests/math.test.ts`).
+
+#### Тестирование
+- `npm test` → 183/183 pass (новые `tests/test-discovery.test.ts`: 5 тестов —
+  `detects cargo workspace`, `detects node:test`,
+  `detects vitest and jest from package.json`, `maps tests to changed files`,
+  `detects pytest and go test`).
+- `npm run typecheck` → зелёный; `npm run build` → зелёный.
+
+#### Live-прогон
+- Не выполнялся: не требуется для unit-приёмки 4.2; live-бенчмарк не
+  запускался, токены не расходовались.
+
+#### Открытые вопросы / блокеры
+- Нет. Модуль пока не подключён к `Agent.run()`: по плану 4.2 меняет только
+  `src/quality/test-discovery.ts`, подключение — в 4.3/4.5.
+
+#### Следующий шаг
+- 4.3 Test Runner (`feat/stage4-test-runner`).
 
 ## Known issues
 
