@@ -43,11 +43,22 @@ export interface PreparedWorkspace {
   isFixture: boolean;
 }
 
-function isFixtureRepository(repository: string): boolean {
-  // External repos look like "github.com/owner/repo" (host has a dot) or a URL;
-  // fixture paths are plain repo-relative paths like "benchmarks/fixtures/x".
-  if (repository.includes("://") || repository.startsWith("git@")) return false;
-  return !/^[\w-]+(\.[\w-]+)+\/[\w.-]+\/[\w.-]+$/.test(repository);
+/**
+ * Normalizes a task `repository` spec into a clone URL, or null when the spec
+ * is neither a recognized remote form nor resolvable locally.
+ * Order: full URLs pass through; known forges get https; bare owner/repo
+ * defaults to github.com; anything else → null.
+ */
+export function resolveCloneUrl(repository: string): string | null {
+  if (/^(https?:\/\/|git@|ssh:\/\/)/.test(repository)) return repository;
+  const core = repository.trim().replace(/\.git$/, "");
+  const segments = core.split("/").filter(s => s.length > 0);
+  const host = segments[0] ?? "";
+  if (["github.com", "gitlab.com", "bitbucket.org"].includes(host)) {
+    return `https://${core}.git`;
+  }
+  if (segments.length === 2) return `https://github.com/${core}.git`;
+  return null;
 }
 
 async function git(args: string[], cwd: string, env: Record<string, string> = {}): Promise<string> {
@@ -58,8 +69,9 @@ async function git(args: string[], cwd: string, env: Record<string, string> = {}
 
 /** Prepares an isolated workspace copy: fixture → deterministic git repo; external → clone+checkout. */
 export async function prepareWorkspace(task: BenchmarkTask, destDir: string, repoRoot = DEFAULT_REPO_ROOT): Promise<PreparedWorkspace> {
-  const isFixture = isFixtureRepository(task.repository);
   await fs.mkdir(destDir, { recursive: true });
+  // Local fixture path wins; anything else is treated as a remote spec.
+  const isFixture = await fs.stat(path.resolve(repoRoot, task.repository)).then(s => s.isDirectory()).catch(() => false);
 
   if (isFixture) {
     const src = path.join(repoRoot, task.repository);
@@ -78,7 +90,8 @@ export async function prepareWorkspace(task: BenchmarkTask, destDir: string, rep
   }
 
   // External repository: fetch the pinned commit shallowly, fallback to full clone.
-  const url = task.repository.startsWith("http") ? task.repository : `https://github.com/${task.repository}.git`;
+  const url = resolveCloneUrl(task.repository);
+  if (!url) throw new Error(`Invalid repository spec: ${task.repository}`);
   await git(["init", "-q", "."], destDir);
   await git(["remote", "add", "origin", url], destDir);
   try {
