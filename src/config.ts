@@ -26,6 +26,10 @@ const schema = z.object({
   DEEPFORGE_BUDGET_TOKENS: z.coerce.number().int().positive().optional(),
   DEEPFORGE_BUDGET_REQUESTS: z.coerce.number().int().positive().optional(),
   DEEPFORGE_REQUIRE_PRICE_FOR_USD: z.string().default("true"),
+  DEEPFORGE_SCANNER_MAX_FILES: z.coerce.number().int().positive().default(20_000),
+  DEEPFORGE_SCANNER_MAX_DEPTH: z.coerce.number().int().nonnegative().default(12),
+  DEEPFORGE_SCANNER_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),
+  DEEPFORGE_SCANNER_LARGE_FILE_BYTES: z.coerce.number().int().positive().default(524_288),
   DEEPFORGE_PERMISSION_READ: policySchema.default("allow"),
   DEEPFORGE_PERMISSION_WRITE: policySchema.default("ask"),
   DEEPFORGE_PERMISSION_EXECUTE: policySchema.default("ask"),
@@ -52,6 +56,12 @@ export interface AppConfig {
   permissions: PermissionConfig;
   priceSchedulePath: string;
   trace: { enabled: boolean };
+  scanner: {
+    maxFiles: number;
+    maxDepth: number;
+    timeoutMs: number;
+    largeFileBytes: number;
+  };
 }
 
 function parsePolicyEnv(env: Record<string, string | undefined>): PermissionConfig {
@@ -120,6 +130,12 @@ export function loadConfig(cwd = process.cwd()): AppConfig {
       : "",
     trace: {
       enabled: parseBool(env.DEEPFORGE_TRACE_ENABLED)
+    },
+    scanner: {
+      maxFiles: env.DEEPFORGE_SCANNER_MAX_FILES,
+      maxDepth: env.DEEPFORGE_SCANNER_MAX_DEPTH,
+      timeoutMs: env.DEEPFORGE_SCANNER_TIMEOUT_MS,
+      largeFileBytes: env.DEEPFORGE_SCANNER_LARGE_FILE_BYTES
     }
   };
 }

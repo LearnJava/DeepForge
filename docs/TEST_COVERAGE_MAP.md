@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 131 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 137 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -128,6 +128,20 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 131 tot
 - Не защищено: реконструкция TaskState из истории сообщений (3.8–3.10);
   контекстная сборка/исключение ruled-out из контекста (3.6, 3.8–3.10);
   live-провайдер.
+
+## tests/scanner.test.ts (6 tests)
+- Тестируемые src-модули: `src/context/scanner.ts` (`scanWorkspace`),
+  `src/config.ts` (`scanner.*` env).
+- Защищённое поведение: `.gitignore`/`.deepforgeignore` (negation, dir,
+  glob), skip-каталоги; пропуск бинарных файлов (NUL); `large` по
+  `largeFileBytes`; лимиты `maxFiles`/`maxDepth`/timeout (`truncated`),
+  дефолты и env-переопределения `config.scanner`; Rust workspace
+  (`Cargo.toml` + member манифесты, `.rs`→rust, `isTest`); инкрементальность:
+  стабильный hash неизменённых, новый hash изменённых, переиспользование
+  cache по size+mtimeMs.
+- Не защищено: интеграция сканера в `Agent.run()`/Repository Map (3.5+);
+  сложные gitignore-паттерны (negation внутри ignored-каталога, escaped
+  пробелы); симлинки; параллельная модификация во время обхода.
 
 ## tests/process/process.test.ts (6 tests)
 - Тестируемые src-модули: `cli.ts`, `sdk.ts` (`spawnDeepforge`),
