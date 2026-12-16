@@ -1,7 +1,7 @@
 # DeepForge — Implementation Status
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
-**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED; Stage 4: 4.1–4.6 done; S4-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M; Stage 5: 5.1–5.3 done; S5-REVIEW — L3 выполнен по ADR-013, verdict **FAIL**; Stage 6: 6.1–6.5 done; S6-REVIEW — BLOCKED, live L3 не выполнялся (бюджет исчерпан, гейты требуют ADR); Stage 7: 7.1–7.4 done; см. `benchmarks/reviews/stage-3/REPORT.md`, `benchmarks/reviews/stage-4/REPORT.md`, `benchmarks/reviews/stage-5/REPORT.md`, `benchmarks/reviews/stage-6/REPORT.md`, `docs/questions/S3-REVIEW.md`, `docs/questions/S4-REVIEW.md`, `docs/questions/S5-REVIEW.md`, `docs/questions/S6-REVIEW.md`).
+**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED; Stage 4: 4.1–4.6 done; S4-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M; Stage 5: 5.1–5.3 done; S5-REVIEW — L3 выполнен по ADR-013, verdict **FAIL**; Stage 6: 6.1–6.5 done; S6-REVIEW — BLOCKED, live L3 не выполнялся (бюджет исчерпан, гейты требуют ADR); Stage 7: 7.1–7.4 done; S7-REVIEW — BLOCKED, live L3 не выполнялся (бюджет исчерпан, гейты требуют ADR); см. `benchmarks/reviews/stage-3/REPORT.md`, `benchmarks/reviews/stage-4/REPORT.md`, `benchmarks/reviews/stage-5/REPORT.md`, `benchmarks/reviews/stage-6/REPORT.md`, `benchmarks/reviews/stage-7/REPORT.md`, `docs/questions/S3-REVIEW.md`, `docs/questions/S4-REVIEW.md`, `docs/questions/S5-REVIEW.md`, `docs/questions/S6-REVIEW.md`, `docs/questions/S7-REVIEW.md`).
 Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **277 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
@@ -101,10 +101,10 @@ benchmark single-writer lock (2: `tests/benchmark-lock.test.ts`).
 | `src/quality` (Stage 4) | 🟡 4.1 done (diff-inspector); 4.2 done (test-discovery); 4.3 done (test-runner); 4.4 done (failure-classifier); 4.5 done (completion-verifier); 4.6 done (policy); S4-REVIEW BLOCKED (без live L3, бюджет 9.7M/10M) |
 | `src/progress` (Stage 5) | 🟡 5.1 done (progress tracker); 5.2 done (semantic loop detection); 5.3 done (next action controller); S5-REVIEW done — L3 verdict FAIL (targets/guards/veto, probes+wiring green; `benchmarks/reviews/stage-5/REPORT.md`) |
 | `src/intelligence`, LSP (Stage 6) | 🟡 6.1 done (`src/intelligence/symbols.ts`: regex Symbol Index Rust/TS, find/dependencies/dependents); 6.2 done (`src/intelligence/deps.ts`: граф импортов/модулей/use, транзитивный impact, связь с RepoMap); 6.3 done (`src/intelligence/test-map.ts`: test→source по имени/импортам/lcov, source→tests, `cargo test -p`); 6.4 done (`src/intelligence/lsp.ts`: read-only LSP, fallback на Symbol Index, guard/no workspace edit, конфиг intelligence); 6.5 done (`src/intelligence/tool-selector.ts`: re-read check + symbol/narrow selection, wired в `Agent.run()`, trace `symbolQuery`/`file.cache_hit`); S6-REVIEW BLOCKED (без live L3; гейты Stage 6 требуют ADR, бюджет исчерпан; `benchmarks/reviews/stage-6/REPORT.md`) |
-| `src/memory`, project cache (Stage 7) | 🟡 7.1 done (`src/memory/{project,error}.ts`: `.deepforge/memory.json`, verifiedFacts-only, decay, error→fix, secrets rejected, wired в `Agent.run()`/trace `memory.retrieval`, `DEEPFORGE_MEMORY_ENABLED`); 7.2 done (`src/memory/cache.ts`: multi-level cache file/tool/context, hash-first invalidation, TTL, stats, wired в `Agent.run()`/trace `cache.hit`, `DEEPFORGE_CACHE_ENABLED`/`DEEPFORGE_CACHE_TTL_MS`); 7.3 done (`src/memory/prefix.ts`: stable L0+L1(+L2) prefix, provider-reported cache analytics, wired в `Agent.run()`/trace `prefix.built`+`cache.analytics`); 7.4 done (`src/memory/cost-optimizer.ts`: trace-based layer usage + redundant read-only calls, removes unused L2/L4 without recall loss, wired в `Agent.run()`/resume через `getCostAnalysis()`) |
+| `src/memory`, project cache (Stage 7) | 🟡 7.1 done (`src/memory/{project,error}.ts`: `.deepforge/memory.json`, verifiedFacts-only, decay, error→fix, secrets rejected, wired в `Agent.run()`/trace `memory.retrieval`, `DEEPFORGE_MEMORY_ENABLED`); 7.2 done (`src/memory/cache.ts`: multi-level cache file/tool/context, hash-first invalidation, TTL, stats, wired в `Agent.run()`/trace `cache.hit`, `DEEPFORGE_CACHE_ENABLED`/`DEEPFORGE_CACHE_TTL_MS`); 7.3 done (`src/memory/prefix.ts`: stable L0+L1(+L2) prefix, provider-reported cache analytics, wired в `Agent.run()`/trace `prefix.built`+`cache.analytics`); 7.4 done (`src/memory/cost-optimizer.ts`: trace-based layer usage + redundant read-only calls, removes unused L2/L4 without recall loss, wired в `Agent.run()`/resume через `getCostAnalysis()`); S7-REVIEW BLOCKED (без live L3; гейты Stage 7 требуют ADR, бюджет исчерпан; `benchmarks/reviews/stage-7/REPORT.md`) |
 | Benchmark harness (phase 0.3) | ✅ harness done |
 | Benchmark baseline (phase 0.4) | 🟡 partial-final (2026-12-16): 18 прогонов (9×2) и `REPORT.md` есть, цифры сверены с `report.json`; blocked/не снято — `run-2/*.bench-events.jsonl` не сохранены (known issue #13), повтор запрещён бюджетом ≈9.7M/10M (см. `REPORT.md`, `docs/questions/0.4.md` Addendum 5–6) |
-| Benchmark acceptance run engine (phase 0.5, `scripts/acceptance.ts`) | ✅ engine implemented (`src/benchmark/acceptance.ts` + CLI; `npm run acceptance -- --stage N`); S3-REVIEW и S4-REVIEW BLOCKED по бюджету (≈9.7M/10M, остаток ≈0.3M), candidate runs/traces отсутствуют; S5-REVIEW выполнен live L3 по ADR-013: verdict FAIL (`benchmarks/reviews/stage-5/REPORT.md`); S6-REVIEW BLOCKED без live L3 (бюджет не выделен, гейты Stage 6 невычислимы без ADR; `benchmarks/reviews/stage-6/REPORT.md`) |
+| Benchmark acceptance run engine (phase 0.5, `scripts/acceptance.ts`) | ✅ engine implemented (`src/benchmark/acceptance.ts` + CLI; `npm run acceptance -- --stage N`); S3-REVIEW и S4-REVIEW BLOCKED по бюджету (≈9.7M/10M, остаток ≈0.3M), candidate runs/traces отсутствуют; S5-REVIEW выполнен live L3 по ADR-013: verdict FAIL (`benchmarks/reviews/stage-5/REPORT.md`); S6-REVIEW BLOCKED без live L3 (бюджет не выделен, гейты Stage 6 невычислимы без ADR; `benchmarks/reviews/stage-6/REPORT.md`); S7-REVIEW BLOCKED без live L3 (бюджет не выделен, гейты Stage 7 невычислимы без ADR; `benchmarks/reviews/stage-7/REPORT.md`) |
 
 ## Stage 3 progress
 
@@ -1325,6 +1325,36 @@ benchmark single-writer lock (2: `tests/benchmark-lock.test.ts`).
 
 #### Следующий шаг
 - S7-REVIEW Stage 7 Review (`docs/stage7-review`) по протоколу приёмки.
+
+### S7-REVIEW Stage 7 Review — BLOCKED (2026-12-17)
+
+#### Что сделано
+- Владелец выбрал вариант A: зафиксировать пункт как BLOCKED без live-прогонов
+  сверх предохранителя 10M токенов.
+- Создан отчёт-заглушка `benchmarks/reviews/stage-7/REPORT.md` с фактическими
+  причинами блокера (без выдуманных метрик/verdict); эскалация и resolution —
+  в `docs/questions/S7-REVIEW.md`.
+- Указатель `STAGE7-TASKS.md:59` удалён из `STATUS-P1.md`.
+
+#### Тестирование
+- `npm test` → 277/277 pass (изменения только документационные);
+  `npm run typecheck` и `npm run build` — зелёные.
+
+#### Live-прогон
+- Не выполнялся: общий предохранитель 10M токенов исчерпан (≈9.7M) без
+  отдельного бюджета на S7-REVIEW; дополнительно pre-registered гейты Stage 7
+  требуют ADR до прогонов (`recall: "10/10"` и `overheadReclaimed: true`
+  невычислимы, baseline не определён). Stage 7 не принят по L3.
+
+#### Открытые вопросы / блокеры
+- Блокер: дополнительный live-бюджет (свежий baseline N=2 + candidate N=3,
+  ориентировочно ≈15–18M токенов), ADR по формулам recall-якорей и
+  `overheadReclaimed`, исправление `gates.json`/экстрактора метрик, выбор
+  baseline Stage 7; формальный `benchmarks/reviews/stage-7/probes.json`
+  (L2, без токенов) и тест на отсутствие секретов в project cache.
+
+#### Следующий шаг
+- F.1 по `STATUS-P1.md` (или отдельное решение владельца по блокеру S7-REVIEW).
 
 ## Known issues
 
