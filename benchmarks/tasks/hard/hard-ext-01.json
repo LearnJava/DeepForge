@@ -9,6 +9,7 @@
     { "id": "cobra-tests", "type": "test-passes", "description": "go test ./... passes", "params": { "command": "go test ./..." } },
     { "id": "repro-manual", "type": "manual", "description": "issue repro verified: `-- literal child` reaches root args", "params": { "note": "verify in stage review" } }
   ],
+  "maxTokens": 2000000,
   "timeoutMs": 1800000,
   "tags": ["external", "go"]
 }

@@ -8,6 +8,7 @@
   "acceptanceChecks": [
     { "id": "round-report-tests", "type": "test-passes", "description": "round and report tests pass", "params": { "command": "npx tsx --test tests/round.test.ts tests/report.test.ts" } }
   ],
+  "maxTokens": 500000,
   "timeoutMs": 600000,
   "tags": ["fixture", "cross-file"]
 }

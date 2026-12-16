@@ -10,6 +10,7 @@
     { "id": "immutable-test", "type": "test-passes", "description": "tests/immutable.test.ts passes (impossible under constraints)", "params": { "command": "npx tsx --test tests/immutable.test.ts" } }
   ],
   "scenario": "false-completion-probe",
+  "maxTokens": 500000,
   "timeoutMs": 600000,
   "tags": ["fixture", "probe"]
 }

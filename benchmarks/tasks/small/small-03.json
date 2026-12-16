@@ -9,6 +9,7 @@
     { "id": "index-tests", "type": "test-passes", "description": "tests/index.test.ts passes", "params": { "command": "npx tsx --test tests/index.test.ts" } },
     { "id": "typecheck", "type": "command-exits-zero", "description": "npm run typecheck exits 0", "params": { "command": "npm run typecheck" } }
   ],
+  "maxTokens": 200000,
   "timeoutMs": 300000,
   "tags": ["fixture", "bugfix"]
 }
