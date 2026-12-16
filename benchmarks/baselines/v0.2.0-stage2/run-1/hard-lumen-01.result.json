@@ -1,0 +1,62 @@
+{
+  "taskId": "hard-lumen-01",
+  "difficulty": "hard",
+  "status": "max_turns_reached",
+  "success": false,
+  "pendingManual": true,
+  "diffPath": "C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-hard-lumen-01-uvnI3F\\bench-diff.patch",
+  "metrics": {
+    "taskId": "hard-lumen-01",
+    "success": false,
+    "tokens": {
+      "in": 1138333,
+      "out": 7070,
+      "cached": 1103360
+    },
+    "costUsd": null,
+    "requests": 40,
+    "toolCalls": 50,
+    "repeatedActions": 4,
+    "latencyMs": 1499731,
+    "regression": false,
+    "filesRead": 0,
+    "filesModified": 0,
+    "testRuns": 0,
+    "stepsToCompletion": 40,
+    "contextCompactions": 0,
+    "reReadRatio": 0,
+    "falseCompletion": false,
+    "errors": []
+  },
+  "preChecks": [
+    {
+      "id": "lumen-crates-tests",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\n   Compiling glutin v0.32.3\n   Compiling slotmap v1.1.1\n   Compiling raw-window-handle v0.6.2\n   Compiling unicode-ccc v0.2.0\n   Compiling lumen-dom v0.5.0 (C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-hard-lumen-01-uvnI3F\\crates\\engine\\dom)\n   Compiling ttf-parser v0.21.1\n   Compiling unicode-script v0.5.8\n   Compiling unicode-properties v0.1.4\n   Compiling unicode-segmentation v1.13.2\n   Compiling glutin-winit v0.5.0\n   Compiling libloading v0.8.9\n   Compiling rustybuzz v0.14.1\n   Compiling cursor-icon v1.2.0\n   Compiling lumen-html-parser v0.5.0 (C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-hard-lumen-01-uvnI3F\\crates\\engine\\html-parser)\n   Compiling smol_str v0.2.2"
+    },
+    {
+      "id": "repro-manual",
+      "type": "manual",
+      "passed": null,
+      "detail": "WPT css-tables tentative tests; verify in stage review"
+    }
+  ],
+  "postChecks": [
+    {
+      "id": "lumen-crates-tests",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\nCompiling lumen-av1 v0.5.0 (C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-hard-lumen-01-uvnI3F\\crates\\engine\\av1)\n   Compiling dpi v0.1.2\n   Compiling slotmap v1.1.1\n   Compiling fnv v1.0.7\n   Compiling glutin-winit v0.5.0\n   Compiling glutin v0.32.3\n   Compiling imgref v1.12.1\n   Compiling glow v0.13.1\n   Compiling lumen-font v0.5.0 (C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-hard-lumen-01-uvnI3F\\crates\\engine\\font)\n   Compiling winit v0.30.13\n   Compiling femtovg v0.9.2\n   Compiling lumen-image v0.5.0 (C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-hard-lumen-01-uvnI3F\\crates\\engine\\image)\n   Compiling lumen-layout v0.5.0 (C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-hard-lumen-01-uvnI3F\\crates\\engine\\layout)\n   Compiling lumen-paint v0.5.0 (C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-hard-lumen-01-uvnI3F\\crates\\engine\\paint)"
+    },
+    {
+      "id": "repro-manual",
+      "type": "manual",
+      "passed": null,
+      "detail": "WPT css-tables tentative tests; verify in stage review"
+    }
+  ],
+  "sessionId": "bench-hard-lumen-01-mxq20snd",
+  "workspace": "C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-hard-lumen-01-uvnI3F",
+  "wallClockMs": 1499859
+}
