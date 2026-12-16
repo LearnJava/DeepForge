@@ -52,6 +52,8 @@ import {
   markUnconfirmedIntents
 } from "../context/resume.js";
 import type { ContextPack, LayerBudgets } from "../context/types.js";
+import { inspectDiff, type DiffAnalysis } from "../quality/diff-inspector.js";
+import { formatCompletionFeedback, verifyCompletion } from "../quality/completion-verifier.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -98,6 +100,11 @@ export interface AgentOptions {
     maxTokens: number;
     layerBudgets: LayerBudgets;
     compactionThreshold?: number;
+  };
+  /** Completion gate (Stage 4.5); config.quality enables it for CLI/benchmark runs. */
+  quality?: {
+    enabled: boolean;
+    maxVerificationRetries: number;
   };
   /** Called when a tool needs user confirmation. */
   askUser: (toolName: string, category: PermissionCategory, description: string, preview?: string) => Promise<ApprovalAnswer>;
@@ -188,6 +195,8 @@ export class Agent {
       compactionThreshold: DEFAULT_COMPACTION_THRESHOLD
     };
     const compactionThreshold = contextConfig.compactionThreshold ?? DEFAULT_COMPACTION_THRESHOLD;
+    const qualityConfig = this.options.quality ?? { enabled: false, maxVerificationRetries: 3 };
+    let verificationAttempts = 0;
     if (contextConfig.enabled) {
       const pack = await this.buildContext(task, taskStateUpdater, contextConfig);
       this.applyContextToMessages(messages, pack);
@@ -381,6 +390,46 @@ export class Agent {
       const calls = result.message.tool_calls ?? [];
       if (calls.length === 0) {
         const answer = result.message.content ?? "(No text response.)";
+        if (qualityConfig.enabled) {
+          const taskState = taskStateUpdater.getState();
+          let diff: DiffAnalysis | undefined;
+          try {
+            diff = await inspectDiff(this.options.workspace, {
+              changedFiles: taskState.changedFiles,
+              plan: taskState.plan
+            });
+          } catch {
+            // Non-git workspace: diff checks are unavailable, not failed.
+          }
+          const verdict = verifyCompletion({
+            state: taskState,
+            evidence: taskStateUpdater.getEvidence(),
+            ...(diff ? { diff } : {})
+          });
+          await trace?.append("completion.checked", {
+            verdict: verdict.verdict,
+            reasons: verdict.reasons,
+            attempt: verificationAttempts + 1
+          });
+          if (verdict.verdict !== "completed") {
+            verificationAttempts++;
+            if (verificationAttempts > qualityConfig.maxVerificationRetries) {
+              return finish(
+                "not_completed",
+                `${answer}\n\nCompletion verification failed after ${qualityConfig.maxVerificationRetries} retries:\n` +
+                  verdict.reasons.map(reason => `- ${reason}`).join("\n"),
+                turn + 1
+              );
+            }
+            const feedback: ChatMessage = {
+              role: "user",
+              content: formatCompletionFeedback(verdict)
+            };
+            messages.push(feedback);
+            await this.store.saveMessage(sessionId, feedback);
+            continue;
+          }
+        }
         const verification = state.mutatingToolUsed ? await this.captureVerification() : "";
         return finish("completed", `${answer}${verification}`, turn + 1);
       }

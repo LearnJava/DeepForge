@@ -66,7 +66,8 @@ export type AgentStatus =
   | "cancelled"
   | "budget_exceeded"
   | "max_turns_reached"
-  | "awaiting_approval";
+  | "awaiting_approval"
+  | "not_completed";
 
 export interface AgentEvent {
   type: "llm_request" | "llm_response" | "tool_call" | "tool_result" | "turn_start" | "turn_end";

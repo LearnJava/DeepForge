@@ -32,7 +32,8 @@ export const EXIT_CODES: Record<AgentStatus | "usage_error" | "lock_conflict", n
   cancelled: 130, // 128 + SIGINT
   budget_exceeded: 4,
   max_turns_reached: 5,
-  awaiting_approval: 6
+  awaiting_approval: 6,
+  not_completed: 7
 };
 
 function help(): void {
@@ -131,6 +132,7 @@ function createAgent(
     permissions: gate,
     traceEnabled: config.trace.enabled,
     context: config.context,
+    quality: config.quality,
     ...(costEstimator ? { costEstimator } : {}),
     ...(overrides.eventLog ? {
       onEvent: (event: { type: string; data?: Record<string, unknown> }) => {
