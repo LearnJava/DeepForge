@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 246 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 248 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -449,6 +449,19 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 246 tot
 - Не защищено: re-export.ts/js-расширения кроме `.js`→`.ts`, Rust
   `#[path]`/inline-модули/glob-импорты, подключение к `Agent.run()` и trace,
   live-бенчмарк.
+
+## tests/test-map.test.ts (2 tests)
+- Тестируемые src-модули: `src/intelligence/test-map.ts`
+  (`createTestToSourceMap`, `TestToSourceMap`), `src/intelligence/deps.ts`
+  (импорты теста).
+- Защищённое поведение: маппинг test→source по импортам и совпадению stem
+  (`../src/math.js`, `naming.spec.ts`→`naming.ts`), Rust inline `#[cfg(test)]`
+  → сам файл, обратная связь source→tests; `cargo -p` mapping по
+  `[package] name` и ближайшему каталогу (`lumen-core`/`lumen-utils`),
+  `cargoTestCommand` → `cargo test -p <name>`, интеграция с именем
+  `engine_test.rs`→`src/engine.rs`.
+- Не защищено: сложные Cargo workspace exclude/renamed packages, подключение
+  к `Agent.run()` и trace, live-бенчмарк.
 
 ## tests/runtime/hardening.test.ts — см. выше.
 
