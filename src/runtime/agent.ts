@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import fs from "node:fs/promises";
 import { promisify } from "node:util";
 import type {
   AgentEvent,
@@ -14,12 +15,16 @@ import type {
   PermissionCategory,
   Tool,
   ToolContext,
+  ToolResult,
   Usage
 } from "../types.js";
 import { SessionStore, type RuntimeState } from "../storage/session-store.js";
 import { PermissionGate } from "./permissions.js";
 import { validateArgs, ArgumentError } from "../tools/schema.js";
+import { resolveInside } from "../tools/paths.js";
 import { TraceWriter } from "../observability/trace.js";
+import { TaskStore } from "../task/store.js";
+import { TaskStateUpdater } from "../task/updater.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -116,6 +121,28 @@ export class Agent {
         toolCallsUsed: 0
       };
     }
+    const taskStore = new TaskStore(this.options.workspace);
+    const loadedTask = await taskStore.loadTaskState(sessionId);
+    const loadedEvidence = await taskStore.loadEvidence(sessionId);
+    if (loadedTask.status === "corrupt" || loadedEvidence.status === "corrupt") {
+      await this.store.saveState(sessionId, "failed", "task state or evidence corrupt — manual inspection required");
+      return {
+        status: "failed",
+        answer: "Session task state (.task-state.json) or evidence (.evidence.json) is corrupt or incompatible. Refusing to continue: resetting would lose verified evidence. Inspect .deepforge/sessions/ and repair or start a new session.",
+        sessionId,
+        turnsUsed: 0,
+        toolCallsUsed: 0
+      };
+    }
+    if (loadedTask.status === "missing" && task) loadedTask.state.goal = task;
+    if (loadedTask.status === "missing") await taskStore.saveTaskState(sessionId, loadedTask.state);
+    const taskStateUpdater = new TaskStateUpdater(
+      taskStore,
+      sessionId,
+      loadedTask.state,
+      loadedEvidence.evidence,
+      async (type, payload) => { await trace?.append(type, payload); }
+    );
     const persistedCost = typeof state.totals.costUsd === "number" ? state.totals.costUsd : 0;
     const persistedCostUnknown = state.totals.costUnknown === true || state.totals.costUsd === null;
     const costUnknown = persistedCostUnknown || !this.options.costEstimator;
@@ -150,6 +177,8 @@ export class Agent {
       maxOutputChars: this.options.maxToolOutputChars,
       maxFileBytes: this.options.maxFileBytes,
       maxCommandSeconds: this.options.maxCommandSeconds,
+      sessionId,
+      taskStateUpdater,
       ...(signal ? { signal } : {}),
       approve: async () => "deny" // tools must not self-approve; runtime gate handles it
     };
@@ -264,7 +293,7 @@ export class Agent {
         const isOverflow = overflow.includes(call);
         const toolMessage = isOverflow
           ? await this.respondTool(sessionId, messages, call, `Tool call limit per turn exceeded (${this.options.maxToolCallsPerTurn}).`)
-          : await this.dispatchTool(sessionId, messages, toolContext, call, state, () => { mutatingToolUsed = true; });
+          : await this.dispatchTool(sessionId, messages, toolContext, call, state, taskStateUpdater, () => { mutatingToolUsed = true; });
         if (toolMessage === "loop") {
           await trace?.append("loop.detected", { turn, name: call.name, callId: call.id });
           return finish("failed", loopMessage(call), turn + 1);
@@ -338,6 +367,7 @@ export class Agent {
     context: ToolContext,
     call: { id: string; name: string; arguments: string },
     state: RuntimeState,
+    taskStateUpdater: TaskStateUpdater,
     markMutating: () => void
   ): Promise<"loop" | ChatMessage> {
     const key = repeatKey(call.name, call.arguments);
@@ -409,6 +439,7 @@ export class Agent {
     } catch (error) {
       toolResult = { ok: false, output: "", error: `Tool execution failed: ${error instanceof Error ? error.message : String(error)}` };
     }
+    await this.autoFillTaskState(call.name, args, toolResult, taskStateUpdater, context.workspace);
     content = toolResult.ok
       ? toolResult.output
       : `ERROR: ${toolResult.error ?? toolResult.output}`;
@@ -524,6 +555,54 @@ export class Agent {
     return { messages: [...head, summary, ...rest.slice(chosen)], compacted: true, messagesBefore: messages.length, dropped: rest.slice(0, chosen) };
   }
 
+  /** Mechanical TaskState fields filled by the runtime from real tool results. */
+  private async autoFillTaskState(
+    toolName: string,
+    args: unknown,
+    result: ToolResult,
+    updater: TaskStateUpdater,
+    workspace: string
+  ): Promise<void> {
+    try {
+      if (toolName === "read_file") {
+        if (!result.ok) return;
+        const input = args as { path: string };
+        const target = await resolveInside(workspace, input.path);
+        const hash = createHash("sha1").update(await fs.readFile(target)).digest("hex");
+        await updater.updateInspectedFile({
+          path: normalizeRelPath(input.path),
+          reason: "read_file",
+          hash,
+          lastReadAt: Date.now()
+        });
+        return;
+      }
+      if (toolName === "write_file") {
+        if (!result.ok) return;
+        const input = args as { path: string };
+        await updater.addChangedFile(normalizeRelPath(input.path), "write_file");
+        return;
+      }
+      if (toolName === "apply_patch") {
+        if (!result.ok) return;
+        const input = args as { edits: Array<{ path: string }> };
+        for (const editPath of new Set((input.edits ?? []).map(e => normalizeRelPath(e.path)))) {
+          await updater.addChangedFile(editPath, "apply_patch");
+        }
+        return;
+      }
+      if (toolName === "run_command") {
+        const input = args as { command: string };
+        if (!isTestCommand(input.command)) return;
+        const output = (result.output || result.error || "").trim();
+        const testResult = result.ok ? "pass" : /^TIMEOUT\b/.test(output) ? "error" : "fail";
+        await updater.addTestResult(input.command, testResult, output.slice(0, 200));
+      }
+    } catch {
+      // Task-state auto-fill is bookkeeping and must never break tool dispatch.
+    }
+  }
+
   /** Post-completion evidence: capture git state if the workspace is a repo. */
   private async captureVerification(): Promise<string> {
     const { stdout } = await execFileAsync("git", ["status", "--short"], {
@@ -535,6 +614,15 @@ export class Agent {
     if (!stdout.trim() && !diff.trim()) return "";
     return `\n\n---\nVerification snapshot (git):\n${stdout.trim()}\n${diff.trim()}`;
   }
+}
+
+function normalizeRelPath(filePath: string): string {
+  return filePath.replace(/\\/g, "/");
+}
+
+function isTestCommand(command: string): boolean {
+  return /\b(npm\s+(test|run\s+test)|npx\s+(tsx\s+--test|vitest|jest)|node\s+--test|tsx\s+--test|pytest|cargo\s+test|go\s+test|vitest|jest|mocha)\b/i
+    .test(command);
 }
 
 function repeatKey(name: string, args: string): string {
