@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseTask, loadAllTasks, type BenchmarkTask } from "../src/benchmark/task-schema.js";
-import { prepareWorkspace, runAcceptanceCheck, runBenchmarkTask, resolveCloneUrl } from "../src/benchmark/runner.js";
+import { prepareWorkspace, runAcceptanceCheck, runBenchmarkTask, runShell, resolveCloneUrl } from "../src/benchmark/runner.js";
 import { computeMetrics } from "../src/benchmark/metrics.js";
 import { buildReport, writeReport } from "../src/benchmark/report.js";
 import { ScriptedProvider, textResult, tempWorkspace, toolCallResult } from "./helpers.js";
@@ -458,4 +458,179 @@ test("runner writes JSON and MD with mock provider", async () => {
   assert.equal(json.results[0]!.metrics.success, false, "missing proof fails → success false");
   const md = await fs.readFile(mdPath, "utf8");
   assert.match(md, /mock-task/);
+});
+
+// --- 0.3.2 harness reliability & metrics fidelity -------------------------
+
+const GOLDEN_TRANSCRIPT = path.join(REPO_ROOT, "benchmarks", "baselines", "v0.2.0-stage2", "run-1", "hard-resume-01.transcript.jsonl");
+const GOLDEN_KILL_BOUNDARY = 12; // transcript lines at kill (run-1 log)
+
+/** Materializes a transcript file into a temp workspace's session dir. */
+async function workspaceWithTranscript(src: string, sessionId = "golden-session"): Promise<{ ws: string; sessionId: string }> {
+  const ws = await tempWorkspace();
+  const dir = path.join(ws, ".deepforge", "sessions");
+  await fs.mkdir(dir, { recursive: true });
+  await fs.copyFile(src, path.join(dir, `${sessionId}.jsonl`));
+  return { ws, sessionId };
+}
+
+test("parses flat tool_calls from real transcript", async () => {
+  const { ws, sessionId } = await workspaceWithTranscript(GOLDEN_TRANSCRIPT);
+  const m = await computeMetrics({
+    taskId: "golden-flat", workspace: ws, sessionId,
+    finalStatus: "completed", success: true, costUsdKnown: false,
+    latencyMs: 0, regression: false
+  });
+  assert.ok(m.filesRead > 0, `filesRead must be nonzero, got ${m.filesRead}`);
+  assert.ok(m.filesModified > 0, `filesModified must be nonzero, got ${m.filesModified}`);
+  assert.ok(m.testRuns > 0, `testRuns must be nonzero, got ${m.testRuns}`);
+});
+
+test("parses nested function tool_calls", async () => {
+  const ws = await tempWorkspace();
+  const dir = path.join(ws, ".deepforge", "sessions");
+  await fs.mkdir(dir, { recursive: true });
+  const events = [
+    { v: 1, type: "message", data: { role: "assistant", content: "", tool_calls: [
+      { id: "c1", function: { name: "read_file", arguments: JSON.stringify({ path: "a.ts" }) } },
+      { id: "c2", function: { name: "run_command", arguments: JSON.stringify({ command: "npm test" }) } }
+    ] } },
+    { v: 1, type: "message", data: { role: "tool", tool_call_id: "c1", content: "data" } },
+    { v: 1, type: "message", data: { role: "tool", tool_call_id: "c2", content: "ok" } }
+  ];
+  await fs.writeFile(path.join(dir, "nested.jsonl"), events.map(e => JSON.stringify(e)).join("\n") + "\n", "utf8");
+  const m = await computeMetrics({
+    taskId: "nested", workspace: ws, sessionId: "nested",
+    finalStatus: "completed", success: true, costUsdKnown: false,
+    latencyMs: 0, regression: false
+  });
+  assert.equal(m.filesRead, 1);
+  assert.equal(m.testRuns, 1);
+});
+
+test("golden counts from run-1 hard-resume transcript", async () => {
+  const { ws, sessionId } = await workspaceWithTranscript(GOLDEN_TRANSCRIPT);
+  const m = await computeMetrics({
+    taskId: "hard-resume-01", workspace: ws, sessionId,
+    finalStatus: "completed", success: true, costUsdKnown: false,
+    killBoundaryLines: GOLDEN_KILL_BOUNDARY,
+    latencyMs: 0, regression: false
+  });
+  // Hand-counted from the real artifact (boundary = 12 transcript lines).
+  assert.equal(m.filesRead, 15);
+  assert.equal(m.filesModified, 3);
+  assert.equal(m.testRuns, 5);
+  assert.equal(m.repeatedActions, 0);
+  assert.equal(m.reReadRatio, 0);
+  assert.equal(m.stepsToCompletion, 17);
+  assert.equal(m.toolCalls, 31);
+});
+
+test("repeatedActions keys on name and args", async () => {
+  const ws = await tempWorkspace();
+  const dir = path.join(ws, ".deepforge", "sessions");
+  await fs.mkdir(dir, { recursive: true });
+  const call = (id: string, name: string) => ({ id, name, arguments: JSON.stringify({ path: "x.ts" }) });
+  const events = [
+    { v: 1, type: "message", data: { role: "assistant", content: "", tool_calls: [call("c1", "read_file"), call("c2", "write_file")] } },
+    { v: 1, type: "message", data: { role: "tool", tool_call_id: "c1", content: "same" } },
+    { v: 1, type: "message", data: { role: "tool", tool_call_id: "c2", content: "same" } },
+    // identical name+args+result as c1 → one repeat
+    { v: 1, type: "message", data: { role: "assistant", content: "", tool_calls: [call("c3", "read_file")] } },
+    { v: 1, type: "message", data: { role: "tool", tool_call_id: "c3", content: "same" } }
+  ];
+  await fs.writeFile(path.join(dir, "rep.jsonl"), events.map(e => JSON.stringify(e)).join("\n") + "\n", "utf8");
+  const m = await computeMetrics({
+    taskId: "rep", workspace: ws, sessionId: "rep",
+    finalStatus: "completed", success: true, costUsdKnown: false,
+    latencyMs: 0, regression: false
+  });
+  assert.equal(m.repeatedActions, 1, "only the true (name,args,result) duplicate counts");
+});
+
+test("runShell marks timeout distinctly from non-zero exit", async () => {
+  const dir = await tempWorkspace();
+  const t = await runShell("node -e \"setTimeout(()=>{},3000)\"", dir, 300);
+  assert.equal(t.timedOut, true);
+  assert.notEqual(t.code, 0);
+  const f = await runShell("node -e \"process.exit(3)\"", dir, 10_000);
+  assert.equal(f.timedOut, false);
+  assert.equal(f.code, 3);
+});
+
+test("check timeout comes from params", async () => {
+  const ws = await tempWorkspace();
+  const check = {
+    id: "slow", type: "command-exits-zero" as const, role: "proof" as const,
+    description: "sleeps past timeout",
+    params: { command: "node -e \"setTimeout(()=>{},3000)\"", timeoutMs: 300 }
+  };
+  const res = await runAcceptanceCheck(check, ws, REPO_ROOT, 60_000);
+  assert.equal(res.passed, false);
+  assert.match(res.detail ?? "", /^TIMEOUT after 300ms/);
+});
+
+test("workspace prep failure yields error result not a throw", async () => {
+  const bad: BenchmarkTask = {
+    ...probeTask("bad-repo"),
+    repository: "not-a-valid-spec"
+  };
+  const result = await runBenchmarkTask(bad, {
+    mode: "inprocess",
+    provider: new ScriptedProvider([textResult("hi")]),
+    install: false,
+    repoRoot: REPO_ROOT,
+    log: () => {}
+  });
+  assert.equal(result.status, "error");
+  assert.equal(result.success, false);
+  assert.match(result.error ?? "", /Invalid repository spec/);
+});
+
+test("runner continues after task error and writes report", async () => {
+  const bad: BenchmarkTask = { ...probeTask("bad-repo-2"), repository: "%%%" };
+  const results = [
+    await runBenchmarkTask(bad, { mode: "inprocess", provider: new ScriptedProvider([]), install: false, repoRoot: REPO_ROOT, log: () => {} }),
+    await runBenchmarkTask(probeTask("good-after-error"), {
+      mode: "inprocess",
+      provider: new ScriptedProvider([textResult("done")]),
+      install: false,
+      repoRoot: REPO_ROOT,
+      log: () => {}
+    })
+  ];
+  assert.equal(results[0]!.status, "error");
+  assert.equal(results[1]!.status, "completed", "second task ran normally after first task's prep failure");
+  assert.equal(results[1]!.success, false, "probe proof check still fails → success false");
+  const resultsDir = await tempWorkspace();
+  const { jsonPath } = await writeReport(buildReport("continues", results), resultsDir);
+  const json = JSON.parse(await fs.readFile(jsonPath, "utf8")) as { results: unknown[] };
+  assert.equal(json.results.length, 2);
+});
+
+test("records kill boundary and actual count", async () => {
+  const dir = await tempWorkspace();
+  const cliEntry = path.join(dir, "fake-cli.cjs");
+  await fs.writeFile(cliEntry, [
+    'const fs = require("fs");',
+    'const log = process.env.DEEPFORGE_EVENT_LOG;',
+    'if (process.argv.includes("resume")) {',
+    '  fs.appendFileSync(log, JSON.stringify({v:1,type:"session_finished",status:"completed"}) + "\\n");',
+    '  process.exit(0);',
+    '}',
+    'for (let i = 0; i < 6; i++) fs.appendFileSync(log, JSON.stringify({v:1,type:"tool_activity",turn:i,name:"x"}) + "\\n");',
+    'setTimeout(() => {}, 60000);',
+    ""
+  ].join("\n"), "utf8");
+  const task: BenchmarkTask = { ...probeTask("kill-probe"), scenario: "kill-resume" };
+  const result = await runBenchmarkTask(task, {
+    mode: "subprocess",
+    cliEntry,
+    install: false,
+    repoRoot: REPO_ROOT,
+    log: () => {},
+    killAtToolActivity: 6
+  });
+  assert.equal(result.killAtToolActivityActual, 6);
+  assert.equal(typeof result.killBoundaryLines, "number");
 });

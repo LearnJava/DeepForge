@@ -116,8 +116,17 @@ interface BenchmarkMetrics {
 Тесты `tests/benchmark.test.ts`: +8 (cwd, no-activity×2, vacuous, guard≠proof, manual-gated, инъекция cleanup, patch до инъекции) +7 резолва URL.
 Приёмка: 91 тест зелёный; identity-check агентского кода пуст; gates.json не изменён; на pristine-клоне cobra proof падает / guard проходит.
 
+### 0.3.2 Harness reliability & metrics fidelity
+Ветка `fix/bench-harness-fidelity`. Основание: Addendum 4 в docs/questions/0.4.md + аудит ревьюера.
+- Фикс 1 — метрики под реальный формат транскрипта: `tool_calls` бывает плоским (`{id,name,arguments}`) и nested (`{function:{name,arguments}}`) — поддерживаются обе формы; чинит filesRead/filesModified/testRuns/reReadRatio/repeatedActions. Golden-тест калибруется по реальному артефакту run-1, не только по синтетике.
+- Фикс 2 — таймауты: `git()` ← `BENCH_GIT_TIMEOUT_MS` (дефолт 1 800 000); `runShell` различает timeout (`timedOut`, detail `TIMEOUT after <ms>ms`) и ненулевой exit; `runAcceptanceCheck` ← `params.timeoutMs` (дефолт 300 000); hard-lumen-01 checks → 3 600 000; subprocess/inprocess env `DEEPFORGE_MAX_COMMAND_SECONDS` 120/1800 по difficulty.
+- Фикс 3 — изоляция задач: падение `prepareWorkspace`/`runBenchmarkTask` → `TaskRunResult status:"error"`, цикл продолжается, отчёт пишется всегда (включая все-упавшие).
+- Фикс 4 — доказательства: `bench-diff.patch` → `<taskId>.patch` в results для всех задач; транскрипты для hard-ext-01/hard-lumen-01/hard-resume-01; `killAtToolActivityActual`/`killBoundaryLines` в результате; kill не сработал → `status:"error"`. Плюс устранена гонка `wait()` после `kill()` (exit-листенер вешается при spawn).
+Тесты `tests/benchmark.test.ts`: +9 (flat/nested tool_calls, golden counts, repeatedActions key, timeout marker, params timeout, prep failure → error result, продолжение после ошибки + отчёт, kill boundary). Итого 100.
+Приёмка: 100/100; golden даёт ненулевые filesRead/testRuns; identity-check пуст; gates.json не изменён.
+
 ### 0.4 Двойной baseline
-Ветка `feat/bench-baseline`. Прогнать все 9 задач на `v0.2.0-stage2` дважды в одном окне → `benchmarks/baselines/v0.2.0-stage2/run-1/`, `run-2/`, `REPORT.md` с шумовой полосой и известными ограничениями. Приёмка: все задачи прогнаны (даже нерешённые); шумовая полоса зафиксирована; gates.json содержит пороги.
+Ветка `feat/bench-baseline`. Прогнать все 9 задач на `v0.2.0-stage2` дважды в одном окне → `benchmarks/baselines/v0.2.0-stage2/run-1/`, `run-2/`, `REPORT.md` с шумовой полосой и известными ограничениями. Приёмка: все задачи прогнаны (даже нерешённые); шумовая полоса зафиксирована; gates.json содержит пороги. Порядок прогона: `hard-lumen-01` первым как infra-canary — если подготовка внешнего репозитория падает, узнаём до траты токенов на остальные задачи.
 
 ### 0.5 Acceptance script
 Ветка `feat/bench-acceptance`. Файлы `src/benchmark/acceptance.ts`, `scripts/acceptance.ts`. Алгоритм: читает gates.json + results + traces → PASS/FAIL по каждому гейту (target/guard/probe/wiring/veto) → `benchmarks/reviews/stage-N/REPORT.md`. Медиана N=3, сравнение с шумовой полосой, per-task veto, проверка wiring-событий. Тесты `tests/acceptance.test.ts`: `it("passes when all gates met")`, `it("fails on per-task veto")`, `it("fails when delta within noise band")`, `it("fails on missing wiring events")`, `it("detects metric gaming via guard")`.
@@ -406,7 +415,7 @@ interface ContextPack {
 
 ## 13. Порядок и жёсткие зависимости
 ```
-0.1 → 0.2 → 0.3 → 0.3.1 → 0.4 → 0.5
+0.1 → 0.2 → 0.3 → 0.3.1 → 0.3.2 → 0.4 → 0.5
 → 3.1 → 3.2 → 3.3 → 3.4 → 3.5 → 3.6 → 3.7 → 3.8 → 3.9 → 3.10 → [Review S3]
 → 4.1 → 4.2 → 4.3 → 4.4 → 4.5 → 4.6 → [Review S4]
 → 5.1 → 5.2 → 5.3 → [Review S5]
