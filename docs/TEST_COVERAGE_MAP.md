@@ -481,6 +481,21 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 248 tot
 
 ## tests/runtime/hardening.test.ts — см. выше.
 
+## tests/tool-selector.test.ts (3 tests)
+- Тестируемые src-модули: `src/intelligence/tool-selector.ts`
+  (`createToolSelector`, `ToolSelector`), `src/intelligence/symbols.ts`
+  (`SymbolIndex.list`), `src/runtime/agent.ts` (symbol-scoped read, trace
+  `symbolQuery`, `file.cache_hit` blocked), `src/tools/fs-tools.ts`
+  (необязательный `symbol` у `read_file`).
+- Защищённое поведение: `shouldReread` блокирует неизменённый файл из кэша 3.7
+  и пропускает изменённый/новый; `select` выбирает узкий достаточный инструмент
+  (`search_text`, `list_files`, `summary`, `symbol`, `full`); символ из Symbol
+  Index имеет приоритет над полным файлом, `Agent.run()` сужает чтение до
+  диапазона и эмитит `symbolQuery`; side-effecting инструменты не авто-повторяются
+  (`canAutoRetry`).
+- Не защищено: точная граница тела символа (используется `maxSymbolLines`),
+  TS/Rust-символы вне regex Symbol Index, live-бенчмарк.
+
 ## Сводные пробелы (для Stage 3+)
 - `enforceHistoryLimit` удалён в 3.8 (заменён structured compaction); тихая
   ветка `chosen<0` без маркера исправлена — все компакции маркированы.

@@ -1,15 +1,15 @@
 # DeepForge — Implementation Status
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
-**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED; Stage 4: 4.1–4.6 done; S4-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M; Stage 5: 5.1–5.3 done; S5-REVIEW — L3 выполнен по ADR-013, verdict **FAIL**; Stage 6: 6.1–6.4 done, 6.5 не начат; см. `benchmarks/reviews/stage-3/REPORT.md`, `benchmarks/reviews/stage-4/REPORT.md`, `benchmarks/reviews/stage-5/REPORT.md`, `docs/questions/S3-REVIEW.md`, `docs/questions/S4-REVIEW.md`, `docs/questions/S5-REVIEW.md`).
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **252 automated tests pass.**
+**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED; Stage 4: 4.1–4.6 done; S4-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M; Stage 5: 5.1–5.3 done; S5-REVIEW — L3 выполнен по ADR-013, verdict **FAIL**; Stage 6: 6.1–6.5 done, S6-REVIEW не начат; см. `benchmarks/reviews/stage-3/REPORT.md`, `benchmarks/reviews/stage-4/REPORT.md`, `benchmarks/reviews/stage-5/REPORT.md`, `docs/questions/S3-REVIEW.md`, `docs/questions/S4-REVIEW.md`, `docs/questions/S5-REVIEW.md`).
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **255 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **252/252 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **255/255 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -47,6 +47,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 | `src/intelligence/deps.ts` | ✅ | Dependency Graph (6.2): рёбра файлов по TS import/export-from и Rust `mod`/`use` (`crate/self/super`), direct/transitive dependents с циклами, `impact` report + связь с RepoMap (`repoMap` hash/text) |
 | `src/intelligence/test-map.ts` | ✅ | Test-to-Source Map (6.3): тест→источник по именам/импортам/inline Rust `#[cfg(test)]`/lcov `TN:`+`SF:`, обратная связь source→tests, `cargo test -p <package>` по Cargo.toml workspace |
 | `src/intelligence/lsp.ts` | ✅ | Rust Analyzer / LSP (6.4): read-only `definition`/`references`/`hover`/`diagnostics`/`documentSymbol`, guard методов, отклонение server `workspace/applyEdit`, fallback на Symbol Index, один провайдер на workspace; конфиг `DEEPFORGE_INTELLIGENCE_ENABLED` (true) / `DEEPFORGE_INTELLIGENCE_LSP_ENABLED` (false) |
+| `src/intelligence/tool-selector.ts` | ✅ | Tool Selector + Re-read Check (6.5): `shouldReread` (кэш 3.7), выбор самого узкого инструмента (search/list/summary/symbol/full), symbol→range read в `Agent.run()` с trace `symbolQuery`, `file.cache_hit` с `blocked:true`, side-effects не авто-повторяются |
 | `src/tools/index.ts` + tools/* | ✅ | 9 tools incl. `update_task_state`, schema validation, path/symlink protection |
 | `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
 | `src/usage/*` | ✅ | usage normalization, price schedules, cost ledger |
@@ -55,7 +56,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Tests
 
-✅ **252 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **255 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget (7) + budget fail-closed (9:
 `tests/budget.test.ts`) + trace (6: `tests/trace.test.ts`) + task-state
 (10: `tests/task-state.test.ts`) + scanner (6: `tests/scanner.test.ts`) +
@@ -95,7 +96,7 @@ benchmark single-writer lock (2: `tests/benchmark-lock.test.ts`).
 | Compaction test matrix (Stage 3.10) | ✅ done: 10 synthetic anchor sessions, reconciliation, forced hook (`benchmarks/compaction-recall/`) |
 | `src/quality` (Stage 4) | 🟡 4.1 done (diff-inspector); 4.2 done (test-discovery); 4.3 done (test-runner); 4.4 done (failure-classifier); 4.5 done (completion-verifier); 4.6 done (policy); S4-REVIEW BLOCKED (без live L3, бюджет 9.7M/10M) |
 | `src/progress` (Stage 5) | 🟡 5.1 done (progress tracker); 5.2 done (semantic loop detection); 5.3 done (next action controller); S5-REVIEW done — L3 verdict FAIL (targets/guards/veto, probes+wiring green; `benchmarks/reviews/stage-5/REPORT.md`) |
-| `src/intelligence`, LSP (Stage 6) | 🟡 6.1 done (`src/intelligence/symbols.ts`: regex Symbol Index Rust/TS, find/dependencies/dependents); 6.2 done (`src/intelligence/deps.ts`: граф импортов/модулей/use, транзитивный impact, связь с RepoMap); 6.3 done (`src/intelligence/test-map.ts`: test→source по имени/импортам/lcov, source→tests, `cargo test -p`); 6.4 done (`src/intelligence/lsp.ts`: read-only LSP, fallback на Symbol Index, guard/no workspace edit, конфиг intelligence); 6.5 не начат |
+| `src/intelligence`, LSP (Stage 6) | 🟡 6.1 done (`src/intelligence/symbols.ts`: regex Symbol Index Rust/TS, find/dependencies/dependents); 6.2 done (`src/intelligence/deps.ts`: граф импортов/модулей/use, транзитивный impact, связь с RepoMap); 6.3 done (`src/intelligence/test-map.ts`: test→source по имени/импортам/lcov, source→tests, `cargo test -p`); 6.4 done (`src/intelligence/lsp.ts`: read-only LSP, fallback на Symbol Index, guard/no workspace edit, конфиг intelligence); 6.5 done (`src/intelligence/tool-selector.ts`: re-read check + symbol/narrow selection, wired в `Agent.run()`, trace `symbolQuery`/`file.cache_hit`) |
 | `src/memory`, project cache (Stage 7) | ❌ not started |
 | Benchmark harness (phase 0.3) | ✅ harness done |
 | Benchmark baseline (phase 0.4) | 🟡 partial-final (2026-12-16): 18 прогонов (9×2) и `REPORT.md` есть, цифры сверены с `report.json`; blocked/не снято — `run-2/*.bench-events.jsonl` не сохранены (known issue #13), повтор запрещён бюджетом ≈9.7M/10M (см. `REPORT.md`, `docs/questions/0.4.md` Addendum 5–6) |
@@ -1091,6 +1092,46 @@ benchmark single-writer lock (2: `tests/benchmark-lock.test.ts`).
 
 #### Следующий шаг
 - Stage 6.5 Tool Selector + Re-read Check (`feat/stage6-tool-selector`).
+
+### 6.5 Tool Selector + Re-read Check — done (2026-12-17)
+
+#### Что сделано
+- `src/intelligence/tool-selector.ts`: `createToolSelector({ fileCache?, symbolIndex?,
+  maxSymbolLines? })` → `ToolSelector { shouldReread, select, canAutoRetry }`.
+  `shouldReread(path, hash)` возвращает `false` для неизменённого файла из
+  session-кэша 3.7 (чтение блокируется) и `true` для нового/изменённого hash.
+  `select()` выбирает самый узкий достаточный инструмент: `list_files` для
+  директории, `search_text` для запроса, `read_file` с `offset/limit` по
+  индексу символов (символ важнее полного файла), `summary` для неизменённого
+  кэша/явного запроса саммари, иначе `full`. Side-effecting инструменты
+  (`canAutoRetry` = false) никогда не авто-повторяются.
+- `src/intelligence/symbols.ts`: добавлен `SymbolIndex.list()` (обратно
+  совместимо) для саммари по символам файла.
+- `src/runtime/agent.ts`: `read_file` с необязательным `symbol` сужается
+  селектором до диапазона из Symbol Index (ленивая сборка индекса, fallback
+  на полный файл), эмитится trace `symbolQuery`; cache-hit проверяется через
+  `shouldReread`, trace `file.cache_hit` получает `blocked: true` и
+  `decision: "shouldReread"`.
+- `src/tools/fs-tools.ts`: необязательный параметр `symbol` у `read_file`.
+- `tests/tool-selector.test.ts`: 3 теста — `shouldReread blocks unchanged`
+  (+ интеграция `Agent.run()`/trace), `selects narrowest sufficient`,
+  `uses symbol over full file when possible` (+ `symbolQuery` trace).
+
+#### Тестирование
+- `npm test` → 255/255 pass.
+- `npm run typecheck` → зелёный; `npm run build` → зелёный.
+
+#### Live-прогон
+- Не выполнялся: не требуется для unit/integration-приёмки 6.5;
+  live-бенчмарк не запускался, токены не расходовались.
+
+#### Открытые вопросы / блокеры
+- Нет. Symbol-scoped read ограничен определением символа и `maxSymbolLines`
+  (80 строк), без вычисления точной границы тела символа; символ ищется
+  только в языке, поддержанном Symbol Index (Rust/TS).
+
+#### Следующий шаг
+- Stage 6 Review (`docs/stage6-review`).
 
 ## Known issues
 

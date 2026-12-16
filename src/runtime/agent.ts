@@ -66,6 +66,8 @@ import {
   callKey,
   type ControllerDecision
 } from "../progress/controller.js";
+import { createSymbolIndex, type SymbolIndex } from "../intelligence/symbols.js";
+import { createToolSelector, type ToolSelector } from "../intelligence/tool-selector.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -144,6 +146,13 @@ export class Agent {
   private budgetReport: BudgetReport;
   private readonly repoMapCache: RepoMapCache = new Map();
   private readonly fileCache = new FileCache();
+  private readonly symbolIndex: SymbolIndex = createSymbolIndex();
+  private readonly toolSelector: ToolSelector = createToolSelector({
+    fileCache: this.fileCache,
+    symbolIndex: this.symbolIndex
+  });
+  private symbolIndexLoaded = false;
+  private symbolIndexLoading?: Promise<void>;
 
   constructor(
     private readonly provider: ProviderLike,
@@ -765,6 +774,41 @@ export class Agent {
       return this.respondTool(sessionId, messages, call, content);
     }
 
+    // Narrow a symbol-targeted read_file to the indexed symbol range when possible.
+    if (call.name === "read_file" && args && typeof args === "object") {
+      const input = args as { path?: unknown; symbol?: unknown; offset?: unknown; limit?: unknown };
+      if (
+        typeof input.path === "string" &&
+        typeof input.symbol === "string" &&
+        input.symbol.trim() &&
+        input.offset === undefined &&
+        input.limit === undefined
+      ) {
+        await this.ensureSymbolIndex();
+        const selection = this.toolSelector.select({ path: input.path, symbol: input.symbol });
+        if (selection.scope === "symbol") {
+          args = selection.args;
+          await trace?.append("symbolQuery", {
+            tool: "read_file",
+            path: input.path,
+            symbol: input.symbol,
+            scope: selection.scope,
+            offset: selection.args.offset,
+            limit: selection.args.limit
+          });
+        } else {
+          const { symbol: _symbol, ...rest } = input as Record<string, unknown>;
+          args = rest;
+          await trace?.append("symbolQuery", {
+            tool: "read_file",
+            path: input.path,
+            symbol: input.symbol,
+            scope: selection.scope
+          });
+        }
+      }
+    }
+
     // Side-effect policy sits on top of the permission gate: blocked calls never
     // reach an approval prompt or execution.
     if (policy) {
@@ -848,12 +892,14 @@ export class Agent {
           if (!raw.includes(0)) {
             cacheHash = hashContent(raw);
             const cached = this.fileCache.get(cachePath, cacheHash);
-            if (cached) {
+            if (cached && !this.toolSelector.shouldReread(cachePath, cacheHash)) {
               await trace?.append("file.cache_hit", {
                 path: (args as { path: string }).path,
                 hash: cached.hash,
                 summary: cached.summary,
-                progress: false
+                progress: false,
+                blocked: true,
+                decision: "shouldReread"
               });
               content = truncateToolOutput(cached.content, this.options.maxToolOutputChars);
               this.recordRepeat(state, key, content);
@@ -888,6 +934,22 @@ export class Agent {
     content = truncateToolOutput(content, this.options.maxToolOutputChars);
     this.recordRepeat(state, key, content);
     return this.respondTool(sessionId, messages, call, content);
+  }
+
+  private async ensureSymbolIndex(): Promise<void> {
+    if (this.symbolIndexLoaded) return;
+    if (!this.symbolIndexLoading) {
+      this.symbolIndexLoading = (async () => {
+        try {
+          const info = await scanWorkspace(this.options.workspace);
+          await this.symbolIndex.build(info);
+          this.symbolIndexLoaded = true;
+        } catch {
+          // Tool selection falls back to a full read; never break dispatch.
+        }
+      })();
+    }
+    await this.symbolIndexLoading;
   }
 
   /** Blocks re-reading a ruled-out file unless its content hash changed. */
@@ -1107,9 +1169,9 @@ export class Agent {
 
 function cacheableReadArg(name: string, args: unknown): string | undefined {
   if (name !== "read_file" || !args || typeof args !== "object") return undefined;
-  const input = args as { path?: unknown; offset?: unknown; limit?: unknown };
+  const input = args as { path?: unknown; offset?: unknown; limit?: unknown; symbol?: unknown };
   if (typeof input.path !== "string") return undefined;
-  if (input.offset !== undefined || input.limit !== undefined) return undefined;
+  if (input.offset !== undefined || input.limit !== undefined || input.symbol !== undefined) return undefined;
   if (isSensitivePath(input.path)) return undefined;
   return input.path;
 }
