@@ -97,6 +97,8 @@ async function main(): Promise<void> {
       await fs.copyFile(path.join(sessions, `${result.sessionId}.trace.jsonl`), path.join(RESULTS_DIR, `${task.id}.trace.jsonl`)).catch(() => {});
       await fs.copyFile(path.join(result.workspace, "bench-events.jsonl"), path.join(RESULTS_DIR, `${task.id}.bench-events.jsonl`)).catch(() => {});
     }
+    // External hard tasks build large target dirs; free the temp workspace before the next task.
+    if (result.workspace) await fs.rm(result.workspace, { recursive: true, force: true }).catch(() => {});
   }
 
   const report = buildReport(args.tag, results);
