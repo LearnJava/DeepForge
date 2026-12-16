@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 189 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 197 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -327,6 +327,19 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 189 tot
 - Не защищено: live-бенчмарк; автоматический вызов runner'а в
   `Agent.run()`/completion gate (4.5); отмена по `AbortSignal` отдельным
   тестом; захват вывода сверх 2MB (обрезается).
+
+## tests/failure-classifier.test.ts (8 tests)
+- Тестируемые src-модули: `src/quality/failure-classifier.ts`
+  (`classifyFailure`, `FAILURE_CLASSES`).
+- Защищённое поведение: по тесту на каждый класс таксономии (`test_failure`,
+  `compile_error`, `infra_failure`, `timeout`, `flaky`, `pre_existing`);
+  flaky только при pass после одной предыдущей неудачной попытки;
+  `pre_existing` требует baseline-прогон с `baseline:true` и `evidenceId`
+  (без evidence, с pass-baseline, с `baseline:false`, с другим классом или
+  другой командой → обычный класс отказа, не `pre_existing`); evidence id
+  возвращается явно; фиксированный порядок таксономии.
+- Не защищено: автоматический retry runner'а (4.5), классификация реального
+  вывода всех фреймворков, интеграция с `completion-verifier` (4.5).
 
 ## tests/runtime/hardening.test.ts — см. выше.
 
