@@ -23,11 +23,25 @@ export interface SessionMeta {
   usageCount: number;
 }
 
+export interface PendingIntent {
+  callId: string;
+  toolName: string;
+  argsHash: string;
+  startedAt: number;
+  status: "started" | "finished";
+  /** Set on resume for started-but-unfinished intents (unconfirmed side effect). */
+  unconfirmed?: boolean;
+}
+
 /** Mutable per-session runtime state persisted between process runs. */
 export interface RuntimeState {
   version: 1;
   /** key = toolName + normalized args; value tracks consecutive identical results. */
   repeatCalls: Record<string, { count: number; resultHash: string }>;
+  /** Persisted across resume so completion verification is not skipped. */
+  mutatingToolUsed: boolean;
+  /** Write-ahead intent log for non-read tool calls. */
+  pendingIntents: PendingIntent[];
   totals: {
     requests: number; promptTokens: number; completionTokens: number; cachedTokens: number; toolCalls: number;
     /** null = unknown, never 0 (ADR-008). */
@@ -43,6 +57,8 @@ export function emptyRuntimeState(): RuntimeState {
   return {
     version: 1,
     repeatCalls: {},
+    mutatingToolUsed: false,
+    pendingIntents: [],
     totals: {
       requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, toolCalls: 0,
       costUsd: 0, costUnknown: false, requestsWithoutCostEstimate: 0, requestsWithoutUsage: 0
@@ -218,6 +234,9 @@ export class SessionStore {
       if (parsed.version !== 1 || typeof parsed.repeatCalls !== "object" || !parsed.totals) {
         return { state: emptyRuntimeState(), status: "corrupt" };
       }
+      // Backward compatibility: older state files lack these fields.
+      if (typeof parsed.mutatingToolUsed !== "boolean") parsed.mutatingToolUsed = false;
+      if (!Array.isArray(parsed.pendingIntents)) parsed.pendingIntents = [];
       return { state: parsed, status: "ok" };
     } catch {
       return { state: emptyRuntimeState(), status: "corrupt" };

@@ -19,7 +19,7 @@ import type {
   ToolResult,
   Usage
 } from "../types.js";
-import { SessionStore, type RuntimeState } from "../storage/session-store.js";
+import { SessionStore, type PendingIntent, type RuntimeState } from "../storage/session-store.js";
 import { PermissionGate } from "./permissions.js";
 import { validateArgs, ArgumentError } from "../tools/schema.js";
 import { isSensitivePath, resolveInside } from "../tools/paths.js";
@@ -44,6 +44,13 @@ import {
   estimateHistoryTokens,
   type CompactionReason
 } from "../context/compaction.js";
+import {
+  buildResumeContext,
+  detectPlanMismatch,
+  formatUnconfirmedSideEffectsMessage,
+  hashIntentArgs,
+  markUnconfirmedIntents
+} from "../context/resume.js";
 import type { ContextPack, LayerBudgets } from "../context/types.js";
 
 const execFileAsync = promisify(execFile);
@@ -189,13 +196,13 @@ export class Agent {
       });
     }
 
-    const compactMessages = async (reason: CompactionReason, force: boolean): Promise<void> => {
+    const compactMessages = async (reason: CompactionReason, force: boolean) => {
       if (!force) {
         const historyBudgetTokens = Math.min(
           contextConfig.maxTokens,
           Math.max(1, Math.floor((this.options.maxHistoryChars || DEFAULT_MAX_HISTORY_CHARS) / 4))
         );
-        if (estimateHistoryTokens(messages) <= historyBudgetTokens * compactionThreshold) return;
+        if (estimateHistoryTokens(messages) <= historyBudgetTokens * compactionThreshold) return undefined;
       }
       let repoMap = "";
       try {
@@ -218,6 +225,7 @@ export class Agent {
         messages.length = 0;
         messages.push(...result.messages);
       }
+      return result;
     };
     const persistedCost = typeof state.totals.costUsd === "number" ? state.totals.costUsd : 0;
     const persistedCostUnknown = state.totals.costUnknown === true || state.totals.costUsd === null;
@@ -234,14 +242,42 @@ export class Agent {
       requestsWithoutUsage: state.totals.requestsWithoutUsage ?? 0
     };
     this.updateBudgetReport(totals);
-    if (resume) await compactMessages("resume", true);
-    let mutatingToolUsed = false;
 
     const persistState = async () => {
       state.totals = { ...totals };
       this.updateBudgetReport(totals);
       await this.store.saveRuntimeState(sessionId, state);
     };
+
+    if (resume) {
+      const resumedCompaction = await compactMessages("resume", true);
+      const mismatch = detectPlanMismatch(taskStateUpdater.getState());
+      if (mismatch) await trace?.append("resume.mismatch", { ...mismatch });
+      const unconfirmed = markUnconfirmedIntents(state);
+      if (unconfirmed.length) await persistState();
+      if (resumedCompaction?.applied !== false) {
+        let repoMap = "";
+        try {
+          const info = await scanWorkspace(this.options.workspace);
+          repoMap = buildRepoMap(info, { cache: this.repoMapCache }).text;
+        } catch {
+          // Resume context building must never break the agent run.
+        }
+        const resumed = buildResumeContext(taskStateUpdater.getState(), taskStateUpdater.getEvidence(), {
+          maxTokens: contextConfig.maxTokens,
+          layerBudgets: contextConfig.layerBudgets,
+          repoMap,
+          systemPrompt: SYSTEM_PROMPT,
+          ...(task ? { task } : {}),
+          unconfirmed
+        });
+        messages.length = 0;
+        messages.push(...resumed.messages);
+      } else if (unconfirmed.length) {
+        const warning = formatUnconfirmedSideEffectsMessage(unconfirmed);
+        if (warning) messages.push(warning);
+      }
+    }
 
     const finish = async (status: AgentStatus, answer: string, turnsUsed: number): Promise<AgentResult> => {
       await this.store.saveState(sessionId, status);
@@ -336,7 +372,7 @@ export class Agent {
       const calls = result.message.tool_calls ?? [];
       if (calls.length === 0) {
         const answer = result.message.content ?? "(No text response.)";
-        const verification = mutatingToolUsed ? await this.captureVerification() : "";
+        const verification = state.mutatingToolUsed ? await this.captureVerification() : "";
         return finish("completed", `${answer}${verification}`, turn + 1);
       }
 
@@ -351,7 +387,7 @@ export class Agent {
         const isOverflow = overflow.includes(call);
         const toolMessage = isOverflow
           ? await this.respondTool(sessionId, messages, call, `Tool call limit per turn exceeded (${this.options.maxToolCallsPerTurn}).`)
-          : await this.dispatchTool(sessionId, messages, toolContext, call, state, taskStateUpdater, () => { mutatingToolUsed = true; }, trace);
+          : await this.dispatchTool(sessionId, messages, toolContext, call, state, taskStateUpdater, () => { state.mutatingToolUsed = true; }, persistState, trace);
         if (toolMessage === "loop") {
           await trace?.append("loop.detected", { turn, name: call.name, callId: call.id });
           return finish("failed", loopMessage(call), turn + 1);
@@ -427,6 +463,7 @@ export class Agent {
     state: RuntimeState,
     taskStateUpdater: TaskStateUpdater,
     markMutating: () => void,
+    persistState: () => Promise<void>,
     trace?: TraceWriter
   ): Promise<"loop" | ChatMessage> {
     const key = repeatKey(call.name, call.arguments);
@@ -490,7 +527,31 @@ export class Agent {
       if (answer === "session") this.options.permissions.grantSession(tool.definition.function.name);
     }
 
-    if (tool.category !== "read") markMutating();
+    // Ruled-out files are not re-read while their content hash is unchanged.
+    const ruledOutNotice = await this.ruledOutReadNotice(call.name, args, taskStateUpdater, context.workspace);
+    if (ruledOutNotice) {
+      content = ruledOutNotice;
+      this.recordRepeat(state, key, content);
+      return this.respondTool(sessionId, messages, call, content);
+    }
+
+    const effectiveCategory = tool.categoryFor?.(args) ?? tool.category;
+    let intent: PendingIntent | undefined;
+    if (tool.category !== "read" || effectiveCategory !== "read") {
+      markMutating();
+      const startedAt = Date.now();
+      const argsHash = hashIntentArgs(call.arguments);
+      intent = { callId: call.id, toolName: call.name, argsHash, startedAt, status: "started" };
+      state.pendingIntents.push(intent);
+      await trace?.append("tool.intent", {
+        callId: call.id,
+        toolName: call.name,
+        argsHash,
+        startedAt,
+        status: "started"
+      });
+      await persistState();
+    }
 
     // Session read cache: only full read_file calls, identified by content hash.
     const cacheRequest = cacheableReadArg(call.name, args);
@@ -529,6 +590,10 @@ export class Agent {
     } catch (error) {
       toolResult = { ok: false, output: "", error: `Tool execution failed: ${error instanceof Error ? error.message : String(error)}` };
     }
+    if (intent) {
+      intent.status = "finished";
+      await persistState();
+    }
     if (toolResult.ok && cachePath && cacheHash) {
       const input = args as { path: string };
       this.fileCache.set(cachePath, toolResult.output, `${input.path}: ${toolResult.output.split("\n").length} line(s)`, cacheHash);
@@ -543,6 +608,32 @@ export class Agent {
     content = truncateToolOutput(content, this.options.maxToolOutputChars);
     this.recordRepeat(state, key, content);
     return this.respondTool(sessionId, messages, call, content);
+  }
+
+  /** Blocks re-reading a ruled-out file unless its content hash changed. */
+  private async ruledOutReadNotice(
+    toolName: string,
+    args: unknown,
+    updater: TaskStateUpdater,
+    workspace: string
+  ): Promise<string | undefined> {
+    if (toolName !== "read_file" || !args || typeof args !== "object") return undefined;
+    const input = args as { path?: unknown };
+    if (typeof input.path !== "string") return undefined;
+    const wanted = normalizeRelPath(input.path).replace(/^\.\//, "");
+    const entry = updater.getState().inspectedFiles.find(
+      file => normalizeRelPath(file.path).replace(/^\.\//, "") === wanted && file.relevance === "ruled-out"
+    );
+    if (!entry) return undefined;
+    try {
+      const target = await resolveInside(workspace, input.path);
+      const currentHash = createHash("sha1").update(await fs.readFile(target)).digest("hex");
+      if (entry.hash && entry.hash !== currentHash) return undefined;
+    } catch {
+      // Missing/unreadable file: let the read_file tool report it.
+      return undefined;
+    }
+    return `Not re-read: ${input.path} is ruled-out in TaskState and its content is unchanged (hash ${entry.hash || "unrecorded"}). Finding: ${entry.finding || "(none)"}. Do not re-read without a new reason (e.g. the file changed).`;
   }
 
   /**

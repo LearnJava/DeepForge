@@ -1,15 +1,15 @@
 # DeepForge — Implementation Status
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
-**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage Review ещё не запускался — Stage 3 в процессе: 3.1–3.8 done).
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **156 automated tests pass.**
+**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage Review ещё не запускался — Stage 3 в процессе: 3.1–3.9 done).
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **162 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **156/156 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **162/162 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -20,19 +20,20 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 |---|---|---|
 | `src/cli.ts` | ✅ | run/resume/sessions/session show\|export/usage/cost/doctor/init + REPL; headless env mode; exit codes 0/1/2/3/4/5/130 |
 | `src/config.ts` | ✅ | zod env schema + `.deepforge/config.json`, file < env |
-| `src/runtime/agent.ts` | ✅ | agent loop, budgets, loop detection, structured compaction wiring, context builder wiring, onEvent hook |
+| `src/runtime/agent.ts` | ✅ | agent loop, budgets, loop detection, structured compaction wiring, context builder/resume wiring, write-ahead `tool.intent`, onEvent hook |
 | `src/runtime/permissions.ts` | ✅ | categories + deny/ask/allow/session |
 | `src/runtime/session-lock.ts` | ✅ | PID liveness, ownership token, atomic stale recovery |
 | `src/runtime/event-log.ts` | ✅ | opt-in JSONL event log (`DEEPFORGE_EVENT_LOG`, v:1) |
 | `src/observability/*` + `scripts/trace-view.ts` | ✅ | JSONL trace (`<id>.trace.jsonl`, `DEEPFORGE_TRACE_ENABLED` default true): `tool.called`, `context.compacted`, `loop.detected`; `trace-view` CLI reconstructs context decisions |
 | `src/sdk.ts` | ✅ | `spawnDeepforge()` — process contract for supervisors |
-| `src/storage/session-store.ts` | ✅ | JSONL transcript, `.state.json`, usage, snapshots |
+| `src/storage/session-store.ts` | ✅ | JSONL transcript, `.state.json` (incl. `mutatingToolUsed`, `pendingIntents`), usage, snapshots |
 | `src/task/*` | ✅ | TaskState + Evidence (3.3): atomic flat session files, updater, evidence ids |
 | `src/context/scanner.ts` | ✅ | Workspace Scanner (3.4): ignore rules, binary/large detection, language+manifest stats, limits, content-hash cache |
 | `src/context/repo-map.ts` | ✅ | Repository Map (3.5): text map ≤2000 tokens (tree, entry points, manifests, key dirs, languages), session cache invalidated by scanner input hash |
 | `src/context/{types,budgeter,builder}.ts` | ✅ | Context Builder L0–L5 + Budgeter (3.6): priority budgets, layer truncation with marker, `formatAsMessages`, wired into `Agent.run()` |
 | `src/context/file-cache.ts` | ✅ | Session file read cache (3.7): content-hash hits, `file.cache_hit`, invalidation on write/patch, wired into `Agent` read_file dispatch |
 | `src/context/compaction.ts` | ✅ | Structured compaction (3.8): threshold/resume/manual triggers, TaskState extraction via Updater, L5 summary, fail-closed anchor validation, `context.compacted` with `dropped[]` |
+| `src/context/resume.ts` | ✅ | Resume/Recovery (3.9): TaskState+Evidence → ContextPack first user message, plan mismatch detection, unconfirmed side-effect injection, ruled-out file read guard |
 | `src/tools/index.ts` + tools/* | ✅ | 9 tools incl. `update_task_state`, schema validation, path/symlink protection |
 | `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
 | `src/usage/*` | ✅ | usage normalization, price schedules, cost ledger |
@@ -41,13 +42,13 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Tests
 
-✅ **156 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **162 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget (7) + budget fail-closed (9:
 `tests/budget.test.ts`) + trace (6: `tests/trace.test.ts`) + task-state
 (10: `tests/task-state.test.ts`) + scanner (6: `tests/scanner.test.ts`) +
 repo-map (3: `tests/repo-map.test.ts`) + context-builder (8:
 `tests/context-builder.test.ts`) + file-cache (3: `tests/file-cache.test.ts`) +
-compaction (5: `tests/compaction.test.ts`) + 6 real-process
+compaction (5: `tests/compaction.test.ts`) + resume (6: `tests/resume.test.ts`) + 6 real-process
 integration tests
 (`tests/process/process.test.ts`) + 33 benchmark harness tests
 (`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
@@ -71,7 +72,8 @@ probes; report written to temp dir).
 | `src/context/{types,budgeter,builder}.ts` (Stage 3.6) | ✅ done: L0–L5 context pack, priority budgeter, message formatting, `context.built` |
 | `src/context/file-cache.ts` (Stage 3.7) | ✅ done: session read cache by content hash, `file.cache_hit`, invalidation on write/patch |
 | `src/context/compaction.ts` (Stage 3.8) | ✅ done: structured compaction, anchor validation fail-closed, `context.compacted` with `dropped[]` |
-| `src/context` (Stage 3.9+) | ❌ not started |
+| `src/context/resume.ts` (Stage 3.9) | ✅ done: TaskState+Evidence resume ContextPack, `resume.mismatch`, write-ahead `tool.intent`, unconfirmed side effects, ruled-out guard |
+| Compaction test matrix (Stage 3.10) | ❌ not started |
 | `src/quality` (Stage 4) | ❌ not started |
 | `src/progress` (Stage 5) | ❌ not started |
 | `src/intelligence`, LSP (Stage 6) | ❌ not started |
@@ -379,6 +381,50 @@ probes; report written to temp dir).
 #### Следующий шаг
 - 3.9 Resume / Recovery + intent-log (`feat/stage3-resume`).
 
+### 3.9 Resume / Recovery + intent-log — done (2026-12-16)
+
+#### Что сделано
+- `src/context/resume.ts`: `buildResumeContext()` — собирает ContextPack из
+  сохранённых TaskState + Evidence (L0 goal/criteria, L1 plan/nextAction/lessons,
+  L2 repo map, L3 files со статусом ruled-out, L5 полная сводка состояния и
+  Evidence); pack идёт первым user-сообщением после system. `detectPlanMismatch()`
+  — расхождение `nextAction` с открытым/in_progress шагом плана.
+  `markUnconfirmedIntents()` / `formatUnconfirmedSideEffectsMessage()` —
+  пометка started-без-finished intent'ов и user-сообщение о неподтверждённых
+  сайд-эффектах. `hashIntentArgs()` — стабильный hash аргументов (порядок
+  ключей не важен).
+- `src/storage/session-store.ts`: `RuntimeState.mutatingToolUsed` и
+  `pendingIntents[]` (`{callId, toolName, argsHash, startedAt, status,
+  unconfirmed?}`); старые `.state.json` без полей загружаются с дефолтами
+  `false`/`[]`.
+- `src/runtime/agent.ts`: перед исполнением любого не-read tool пишется
+  write-ahead intent + `tool.intent` (до `tool.called`), статус переводится в
+  `finished` после исполнения; `mutatingToolUsed` персистится и учитывается при
+  verification snapshot после resume. При resume: `resume.mismatch` в трейс,
+  стартовавшие intent'ы помечаются `unconfirmed` и не повторяются
+  автоматически, инъекция user-сообщения о неподтверждённых сайд-эффектах,
+  контекст пересобирается из TaskState+Evidence с учётом ruled-out файлов.
+  `read_file` по ruled-out файлу с неизменённым hash не исполняется (возвращает
+  finding/hash из TaskState); изменённый файл читается заново.
+- Тесты `tests/resume.test.ts` (6): обязательные `kill at 50% then resume no
+  re-research`, `persists mutatingToolUsed`, `does not auto-retry unconfirmed
+  side effect`, `logs resume mismatch`, `ruled-out not re-read without reason`
+  + re-read после изменения файла.
+
+#### Тестирование
+- `npm test` → 162/162 pass (новые `tests/resume.test.ts`: 6 тестов).
+- `npm run typecheck` → зелёный; `npm run build` → зелёный.
+
+#### Live-прогон
+- Не выполнялся: не требуется для unit/integration-приёмки 3.9 (live-бенчмарк
+  не запускался, лимит токенов не расходовался).
+
+#### Открытые вопросы / блокеры
+- Нет. Матрица компакции/якорей — пункт 3.10.
+
+#### Следующий шаг
+- 3.10 Compaction Test Matrix (`feat/stage3-recall`).
+
 ## Known issues
 
 1. `run_command` risk classification is heuristic — unusual destructive
@@ -390,8 +436,6 @@ probes; report written to temp dir).
 4. Legacy sessions (pre-meta events) show `status=?` in `sessions` — cosmetic.
 5. Live smoke covered read/run_command/resume; write_file/apply_patch
    approval UX verified only via unit tests, not live.
-6. `mutatingToolUsed` is not persisted in RuntimeState (verification snapshot
-   may be skipped after resume).
 12. Benchmark runner sets a fallback `DEEPFORGE_BUDGET_TOKENS=999999999`
     neutralizer when a task JSON lacks `maxTokens` (all current tasks define
     `maxTokens`); `DEEPFORGE_BUDGET_REQUESTS` channel now exists in config,
@@ -400,6 +444,11 @@ probes; report written to temp dir).
     (only patches and hard-task transcripts), so raw event-logs are lost once
     the temp workspace is deleted (`run-2` baseline artifacts). Fix in a
     separate task; regenerating requires a re-run.
+
+Fixed during 3.9 (not known issues): `mutatingToolUsed` is persisted in
+RuntimeState (verification snapshot is no longer skipped after resume);
+unconfirmed side effects from an interrupted session surface as a user message
+and are not auto-retried.
 
 Fixed during 3.8 (not known issues): deterministic truncation replaced by
 structured compaction; silent `chosen<0` branch removed (all compactions are
