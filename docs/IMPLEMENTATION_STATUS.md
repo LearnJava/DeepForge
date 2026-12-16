@@ -1,15 +1,15 @@
 # DeepForge — Implementation Status
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
-**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`).
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **100 automated tests pass.**
+**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage Review ещё не запускался — Stage 3 не реализован).
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **106 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **100/100 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **106/106 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -30,10 +30,11 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 | `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
 | `src/usage/*` | ✅ | usage normalization, price schedules, cost ledger |
 | `src/benchmark/*` + `scripts/benchmark.ts` | ✅ | task schema (proof/guard roles), clone-URL resolution, isolated workspace prep, acceptance checks with verify-file injection, activity invariant, vacuous-task guard, mechanical metrics, JSON+MD reports, kill-resume watcher; `npm run benchmark` |
+| `src/benchmark/acceptance.ts` + `scripts/acceptance.ts` | ✅ | Stage Review verdict engine: gates.json gates (probe/target/guard/wiring/veto/final), median N=3, double-baseline noise band, delta beyond noise, per-task veto, trace wiring presence, `REPORT.md`; `npm run acceptance -- --stage N`; exit 0 PASS / 1 FAIL |
 
 ## Tests
 
-✅ **100 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **106 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget + 6 real-process integration tests
 (`tests/process/process.test.ts`) + 33 benchmark harness tests
 (`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
@@ -41,7 +42,10 @@ calibration/isolation/probe/reReadRatio (9) + clone-URL resolve (7) +
 harness correctness — cwd, activity invariant, vacuous/guard/manual-gated,
 injection lifecycle, patch ordering (8) + 0.3.2 fidelity — flat/nested
 tool_calls, golden counts, timeout marker, params timeout, workspace-prep
-isolation, kill boundary (9).
+isolation, kill boundary (9) + 6 acceptance engine tests
+(`tests/acceptance.test.ts`: all gates met, per-task veto, delta within
+noise band, missing wiring events, metric gaming via guard, unmet/missing
+probes; report written to temp dir).
 
 ## Stage 3–7 (not started)
 
@@ -54,7 +58,7 @@ isolation, kill boundary (9).
 | `src/memory`, project cache (Stage 7) | ❌ not started |
 | Benchmark harness (phase 0.3) | ✅ harness done |
 | Benchmark baseline (phase 0.4) | 🟡 partial-final (2026-12-16): 18 прогонов (9×2) и `REPORT.md` есть, цифры сверены с `report.json`; blocked/не снято — `run-2/*.bench-events.jsonl` не сохранены (known issue #13), повтор запрещён бюджетом ≈9.7M/10M (см. `REPORT.md`, `docs/questions/0.4.md` Addendum 5–6) |
-| Benchmark acceptance run (phase 0.5, `scripts/acceptance.ts`) | ❌ not started |
+| Benchmark acceptance run engine (phase 0.5, `scripts/acceptance.ts`) | ✅ engine implemented (`src/benchmark/acceptance.ts` + CLI; `npm run acceptance -- --stage N`); live Stage Review not run yet — Stage 3 not implemented, no candidate results/traces |
 
 ## Known issues
 

@@ -16,7 +16,8 @@
     "start": "node dist/cli.js",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
     "test": "tsx --test tests/",
-    "benchmark": "tsx scripts/benchmark.ts"
+    "benchmark": "tsx scripts/benchmark.ts",
+    "acceptance": "tsx scripts/acceptance.ts"
   },
   "engines": {
     "node": ">=20"

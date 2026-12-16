@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 100 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 106 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -123,6 +123,21 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 100 tot
 - Не защищено: live-провайдер (только mock/ручные прогоны), реальные
   внешние репозитории в CI, сетевые ретраи git, полная семантика
   `reReadRatio` при разных границах kill.
+
+## tests/acceptance.test.ts (6 tests)
+- Тестируемые src-модули: `src/benchmark/acceptance.ts`, `scripts/acceptance.ts`.
+- Защищённое поведение: PASS при всех гейтах stage 3 (probes/targets/guards/
+  wiring/veto) и запись `REPORT.md`; per-task veto (задача решалась на
+  baseline и перестала); медиана N=3 и провал дельты внутри шумовой полосы
+  (`repeatedActionsDelta: "<0 beyond noise"`); wiring-гейт при отсутствующем
+  событии в трейсах; guard ловит metric gaming (цель по токенам улучшена,
+  но successRate упал); probes Max/boolean/missing. CLI smoke вручную: чтение
+  реальных baseline `report.json` + отсутствие traces/probes → FAIL (exit 1),
+  отчёт пишется.
+- Не защищено: реальные live-трейсы Stage 3+ (trace-события ещё не
+  эмитятся рантаймом), ablation flag off/on (механика Stage Review),
+  числовые пороги будущих стадий без соответствующих метрик (`<=threshold`,
+  `<=budget` дают FAIL, пока данных нет).
 
 ## tests/runtime/hardening.test.ts — см. выше.
 
