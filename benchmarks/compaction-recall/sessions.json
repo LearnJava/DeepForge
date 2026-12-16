@@ -1,0 +1,185 @@
+{
+  "description": "10 synthetic sessions with known anchors for the Stage 3.10 compaction recall matrix. Each session carries one decision, rejected hypothesis, test result, changed file and failed-attempt lesson; all must survive compaction in TaskState and in the assembled context.",
+  "sessions": [
+    {
+      "id": "recall-01",
+      "goal": "Fix off-by-one pagination in list view",
+      "fillerPairs": 0,
+      "anchors": {
+        "decision": "decision-01: keep the cursor API backward compatible",
+        "decisionReason": "existing clients send page tokens",
+        "hypothesis": "hypothesis-01: cache miss causes duplicate rows",
+        "rejectionReason": "cache disabled reproduced the duplicate",
+        "testCommand": "npm test -- pagination-01",
+        "testSummary": "pagination-01: 9 passed",
+        "changedFile": "src/pagination-01.ts",
+        "failedAction": "apply_patch",
+        "failedApproach": "reorder slice and filter",
+        "failReason": "ERROR: old_text not found",
+        "lesson": "lesson-01: inspect the exact context before patching"
+      }
+    },
+    {
+      "id": "recall-02",
+      "goal": "Handle retry budget in uploader",
+      "fillerPairs": 2,
+      "anchors": {
+        "decision": "decision-02: cap upload retries at three attempts",
+        "decisionReason": "matches the provider SLA",
+        "hypothesis": "hypothesis-02: socket timeout resets the retry counter",
+        "rejectionReason": "counter lives in the uploader loop",
+        "testCommand": "npm test -- uploader-02",
+        "testSummary": "uploader-02: 14 passed",
+        "changedFile": "src/uploader-02.ts",
+        "failedAction": "run_command",
+        "failedApproach": "npm run lint -- uploader",
+        "failReason": "ERROR: script lint missing",
+        "lesson": "lesson-02: verify package scripts before running them"
+      }
+    },
+    {
+      "id": "recall-03",
+      "goal": "Reject malformed webhook signatures early",
+      "fillerPairs": 4,
+      "anchors": {
+        "decision": "decision-03: validate signature before parsing body",
+        "decisionReason": "avoids unnecessary JSON work",
+        "hypothesis": "hypothesis-03: timestamp skew breaks signatures",
+        "rejectionReason": "skew guard tested separately",
+        "testCommand": "npm test -- webhook-03",
+        "testSummary": "webhook-03: 7 passed",
+        "changedFile": "src/webhook-03.ts",
+        "failedAction": "read_file",
+        "failedApproach": "src/old-webhook.ts",
+        "failReason": "ERROR: file not found",
+        "lesson": "lesson-03: list the directory before reading guessed paths"
+      }
+    },
+    {
+      "id": "recall-04",
+      "goal": "Normalize CSV headers before merge",
+      "fillerPairs": 6,
+      "anchors": {
+        "decision": "decision-04: normalize headers to lower snake case",
+        "decisionReason": "manual exports vary in case",
+        "hypothesis": "hypothesis-04: duplicate headers collapse silently",
+        "rejectionReason": "duplicate check runs first",
+        "testCommand": "npm test -- csv-04",
+        "testSummary": "csv-04: 11 passed",
+        "changedFile": "src/csv-04.ts",
+        "failedAction": "write_file",
+        "failedApproach": "src/generated/csv-04.ts",
+        "failReason": "ERROR: parent directory missing",
+        "lesson": "lesson-04: create parent directories before writing outputs"
+      }
+    },
+    {
+      "id": "recall-05",
+      "goal": "Bound in-memory queue growth",
+      "fillerPairs": 8,
+      "anchors": {
+        "decision": "decision-05: drop oldest job when queue is full",
+        "decisionReason": "newest progress data is more useful",
+        "hypothesis": "hypothesis-05: listeners leak after job completion",
+        "rejectionReason": "completion removes all listeners",
+        "testCommand": "npm test -- queue-05",
+        "testSummary": "queue-05: 18 passed",
+        "changedFile": "src/queue-05.ts",
+        "failedAction": "apply_patch",
+        "failedApproach": "replace whole queue class",
+        "failReason": "ERROR: ambiguous old_text match",
+        "lesson": "lesson-05: patch the smallest unique block"
+      }
+    },
+    {
+      "id": "recall-06",
+      "goal": "Make date formatting locale independent",
+      "fillerPairs": 10,
+      "anchors": {
+        "decision": "decision-06: format dates with explicit UTC offsets",
+        "decisionReason": "tests must pass in any timezone",
+        "hypothesis": "hypothesis-06: locale default changes month names",
+        "rejectionReason": "formatter uses numeric parts only",
+        "testCommand": "npm test -- dates-06",
+        "testSummary": "dates-06: 6 passed",
+        "changedFile": "src/dates-06.ts",
+        "failedAction": "run_command",
+        "failedApproach": "npm test -- date-fmt",
+        "failReason": "ERROR: no test files matched",
+        "lesson": "lesson-06: use the exact test file name from the tree"
+      }
+    },
+    {
+      "id": "recall-07",
+      "goal": "Ignore generated files during search",
+      "fillerPairs": 12,
+      "anchors": {
+        "decision": "decision-07: skip build output in text search",
+        "decisionReason": "reduces noise and latency",
+        "hypothesis": "hypothesis-07: hidden files are omitted from listing",
+        "rejectionReason": "only binary files are skipped",
+        "testCommand": "npm test -- search-07",
+        "testSummary": "search-07: 13 passed",
+        "changedFile": "src/search-07.ts",
+        "failedAction": "read_file",
+        "failedApproach": "dist/search-07.js",
+        "failReason": "ERROR: binary output not readable",
+        "lesson": "lesson-07: read source files, not compiled artifacts"
+      }
+    },
+    {
+      "id": "recall-08",
+      "goal": "Keep lock ownership across stale recovery",
+      "fillerPairs": 14,
+      "anchors": {
+        "decision": "decision-08: recover stale locks with an atomic token",
+        "decisionReason": "prevents two winners after a crash",
+        "hypothesis": "hypothesis-08: pid reuse keeps dead locks alive",
+        "rejectionReason": "hashing locks prevents reuse collisions",
+        "testCommand": "npm test -- lock-08",
+        "testSummary": "lock-08: 8 passed",
+        "changedFile": "src/lock-08.ts",
+        "failedAction": "apply_patch",
+        "failedApproach": "remove lock recheck",
+        "failReason": "ERROR: context changed after tests",
+        "lesson": "lesson-08: rerun the exact patch after editing the file"
+      }
+    },
+    {
+      "id": "recall-09",
+      "goal": "Reject path traversal in file reads",
+      "fillerPairs": 16,
+      "anchors": {
+        "decision": "decision-09: resolve every path inside the workspace root",
+        "decisionReason": "symlinks and dot segments must not escape",
+        "hypothesis": "hypothesis-09: URL decoding happens twice",
+        "rejectionReason": "paths are decoded once before resolution",
+        "testCommand": "npm test -- paths-09",
+        "testSummary": "paths-09: 15 passed",
+        "changedFile": "src/paths-09.ts",
+        "failedAction": "write_file",
+        "failedApproach": "src/../outside-09.ts",
+        "failReason": "ERROR: path escapes workspace",
+        "lesson": "lesson-09: validate the target path before writing"
+      }
+    },
+    {
+      "id": "recall-10",
+      "goal": "Fail closed on corrupt session state",
+      "fillerPairs": 18,
+      "anchors": {
+        "decision": "decision-10: refuse to continue with corrupt runtime state",
+        "decisionReason": "resetting totals would bypass the budget",
+        "hypothesis": "hypothesis-10: missing state file means corruption",
+        "rejectionReason": "missing state starts a fresh session",
+        "testCommand": "npm test -- state-10",
+        "testSummary": "state-10: 12 passed",
+        "changedFile": "src/state-10.ts",
+        "failedAction": "apply_patch",
+        "failedApproach": "reset corrupt state on load",
+        "failReason": "ERROR: state validation test failed",
+        "lesson": "lesson-10: preserve corrupt files as evidence and stop"
+      }
+    }
+  ]
+}

@@ -27,6 +27,12 @@ export interface CompactHistoryOptions {
   trace?: CompactionTrace;
 }
 
+export interface ReconciliationDivergence {
+  kind: "state_only" | "message_only";
+  item: string;
+  detail: string;
+}
+
 export interface CompactionResult {
   applied: boolean;
   messages: ChatMessage[];
@@ -35,7 +41,80 @@ export interface CompactionResult {
   messagesBefore: number;
   messagesAfter: number;
   missingAnchors: string[];
+  divergences: ReconciliationDivergence[];
   error?: string;
+}
+
+const RECONCILIATION_WINDOW = 20;
+
+/**
+ * Compares TaskState anchors with the last 20 messages in both directions:
+ * state entries absent from recent messages (state_only) and recent tool calls
+ * whose effects were never recorded in state (message_only).
+ */
+export function reconcileTaskState(state: TaskState, messages: ChatMessage[]): ReconciliationDivergence[] {
+  const recent = messages.filter(m => m.role !== "system").slice(-RECONCILIATION_WINDOW);
+  const recentText = recent
+    .map(m => [
+      m.content ?? "",
+      ...(m.tool_calls ?? []).map(c => `${c.name} ${c.arguments}`)
+    ].join("\n"))
+    .join("\n");
+  const divergences: ReconciliationDivergence[] = [];
+  const seen = new Set<string>();
+  const push = (kind: ReconciliationDivergence["kind"], item: string, value: string) => {
+    const key = `${kind}|${item}|${value}`;
+    if (!value || seen.has(key)) return;
+    seen.add(key);
+    const detail = kind === "state_only"
+      ? `${item} in TaskState is absent from the last ${RECONCILIATION_WINDOW} messages: ${value}`
+      : `${item} in recent messages is absent from TaskState: ${value}`;
+    divergences.push({ kind, item, detail });
+  };
+
+  for (const d of state.decisions) if (!recentText.includes(d.text)) push("state_only", "decision", d.text);
+  for (const f of state.verifiedFacts) if (!recentText.includes(f.claim)) push("state_only", "verifiedFact", f.claim);
+  for (const h of state.openHypotheses) if (!recentText.includes(h.claim)) push("state_only", "hypothesis", h.claim);
+  for (const t of state.testResults) {
+    const value = t.summary || t.command;
+    if (!recentText.includes(value)) push("state_only", "testResult", value);
+  }
+  for (const f of state.changedFiles) if (!recentText.includes(f.path)) push("state_only", "changedFile", f.path);
+  for (const f of state.failedAttempts) if (!recentText.includes(f.lesson)) push("state_only", "failedAttempt", f.lesson);
+
+  const decisionTexts = new Set(state.decisions.map(d => d.text));
+  const hypothesisClaims = new Set(state.openHypotheses.map(h => h.claim));
+  const changedPaths = new Set(state.changedFiles.map(f => f.path));
+  const inspectedPaths = new Set(state.inspectedFiles.map(f => f.path));
+  const lessons = new Set(state.failedAttempts.map(f => f.lesson));
+  for (const message of recent) {
+    for (const call of message.tool_calls ?? []) {
+      const args = parseArgs(call.arguments);
+      if (!args) continue;
+      if (call.name === "update_task_state") {
+        if (args.operation === "add_decision" && typeof args.text === "string" && !decisionTexts.has(args.text)) {
+          push("message_only", "decision", args.text);
+        } else if (args.operation === "mark_hypothesis" && typeof args.claim === "string" && !hypothesisClaims.has(args.claim)) {
+          push("message_only", "hypothesis", args.claim);
+        } else if (args.operation === "add_failed_attempt" && typeof args.lesson === "string" && !lessons.has(args.lesson)) {
+          push("message_only", "failedAttempt", args.lesson);
+        }
+      } else if (call.name === "write_file" && typeof args.path === "string") {
+        const filePath = normalizePath(args.path);
+        if (!changedPaths.has(filePath)) push("message_only", "changedFile", filePath);
+      } else if (call.name === "apply_patch" && Array.isArray(args.edits)) {
+        for (const edit of args.edits as Array<{ path?: unknown }>) {
+          if (typeof edit?.path !== "string") continue;
+          const filePath = normalizePath(edit.path);
+          if (!changedPaths.has(filePath)) push("message_only", "changedFile", filePath);
+        }
+      } else if (call.name === "read_file" && typeof args.path === "string") {
+        const filePath = normalizePath(args.path);
+        if (!inspectedPaths.has(filePath)) push("message_only", "inspectedFile", filePath);
+      }
+    }
+  }
+  return divergences;
 }
 
 /** Token estimate of a message history using the chars/4 fallback. */
@@ -233,6 +312,19 @@ function requiredAnchors(state: ReturnType<TaskStateUpdater["getState"]>): Array
   for (const step of state.plan) {
     if (step.status === "in_progress") anchors.push({ label: "inProgressStep", value: step.description });
   }
+  for (const h of state.openHypotheses) {
+    if (h.status !== "rejected") continue;
+    anchors.push({ label: "rejectedHypothesis", value: h.claim });
+    if (h.rejectionReason) anchors.push({ label: "rejectedHypothesisReason", value: h.rejectionReason });
+  }
+  for (const t of state.testResults) {
+    anchors.push({ label: "testCommand", value: t.command });
+    if (t.summary) anchors.push({ label: "testResult", value: t.summary });
+  }
+  for (const f of state.changedFiles) anchors.push({ label: "changedFile", value: f.path });
+  for (const f of state.failedAttempts) {
+    if (f.lesson) anchors.push({ label: "failedAttemptLesson", value: f.lesson });
+  }
   return anchors;
 }
 
@@ -256,6 +348,7 @@ export async function compactHistory(messages: ChatMessage[], options: CompactHi
   const updater = options.updater;
   await extractFromHistory(messages, updater);
   const state = updater.getState();
+  const divergences = reconcileTaskState(state, messages);
 
   const marker = `[context compaction] Earlier history replaced by a structured context pack (reason: ${options.reason}; ${messages.length} message(s) summarized).`;
   const summary = buildSummary(messages, options.reason, state);
@@ -304,7 +397,8 @@ export async function compactHistory(messages: ChatMessage[], options: CompactHi
       missingAnchors,
       messagesBefore,
       messagesAfter: messagesBefore,
-      dropped: []
+      dropped: [],
+      divergences
     });
     return {
       applied: false,
@@ -313,6 +407,7 @@ export async function compactHistory(messages: ChatMessage[], options: CompactHi
       messagesBefore,
       messagesAfter: messagesBefore,
       missingAnchors,
+      divergences,
       error
     };
   }
@@ -329,7 +424,8 @@ export async function compactHistory(messages: ChatMessage[], options: CompactHi
     messagesAfter: formatted.length,
     layers: contextPackLayerSizes(pack),
     kept: { messages: formatted.length },
-    dropped
+    dropped,
+    divergences
   });
 
   return {
@@ -339,6 +435,7 @@ export async function compactHistory(messages: ChatMessage[], options: CompactHi
     dropped,
     messagesBefore,
     messagesAfter: formatted.length,
-    missingAnchors: []
+    missingAnchors: [],
+    divergences
   };
 }

@@ -1,15 +1,15 @@
 # DeepForge — Implementation Status
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
-**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage Review ещё не запускался — Stage 3 в процессе: 3.1–3.9 done).
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **162 automated tests pass.**
+**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage Review ещё не запускался — Stage 3: 3.1–3.10 done).
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **174 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **162/162 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **174/174 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -32,7 +32,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 | `src/context/repo-map.ts` | ✅ | Repository Map (3.5): text map ≤2000 tokens (tree, entry points, manifests, key dirs, languages), session cache invalidated by scanner input hash |
 | `src/context/{types,budgeter,builder}.ts` | ✅ | Context Builder L0–L5 + Budgeter (3.6): priority budgets, layer truncation with marker, `formatAsMessages`, wired into `Agent.run()` |
 | `src/context/file-cache.ts` | ✅ | Session file read cache (3.7): content-hash hits, `file.cache_hit`, invalidation on write/patch, wired into `Agent` read_file dispatch |
-| `src/context/compaction.ts` | ✅ | Structured compaction (3.8): threshold/resume/manual triggers, TaskState extraction via Updater, L5 summary, fail-closed anchor validation, `context.compacted` with `dropped[]` |
+| `src/context/compaction.ts` | ✅ | Structured compaction (3.8): threshold/resume/manual triggers, TaskState extraction via Updater, L5 summary, fail-closed anchor validation, `context.compacted` with `dropped[]`; reconciliation vs last 20 messages + expanded anchors (3.10) |
 | `src/context/resume.ts` | ✅ | Resume/Recovery (3.9): TaskState+Evidence → ContextPack first user message, plan mismatch detection, unconfirmed side-effect injection, ruled-out file read guard |
 | `src/tools/index.ts` + tools/* | ✅ | 9 tools incl. `update_task_state`, schema validation, path/symlink protection |
 | `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
@@ -42,13 +42,13 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Tests
 
-✅ **162 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **174 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget (7) + budget fail-closed (9:
 `tests/budget.test.ts`) + trace (6: `tests/trace.test.ts`) + task-state
 (10: `tests/task-state.test.ts`) + scanner (6: `tests/scanner.test.ts`) +
 repo-map (3: `tests/repo-map.test.ts`) + context-builder (8:
 `tests/context-builder.test.ts`) + file-cache (3: `tests/file-cache.test.ts`) +
-compaction (5: `tests/compaction.test.ts`) + resume (6: `tests/resume.test.ts`) + 6 real-process
+compaction (17: `tests/compaction.test.ts`) + resume (6: `tests/resume.test.ts`) + 6 real-process
 integration tests
 (`tests/process/process.test.ts`) + 33 benchmark harness tests
 (`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
@@ -73,7 +73,7 @@ probes; report written to temp dir).
 | `src/context/file-cache.ts` (Stage 3.7) | ✅ done: session read cache by content hash, `file.cache_hit`, invalidation on write/patch |
 | `src/context/compaction.ts` (Stage 3.8) | ✅ done: structured compaction, anchor validation fail-closed, `context.compacted` with `dropped[]` |
 | `src/context/resume.ts` (Stage 3.9) | ✅ done: TaskState+Evidence resume ContextPack, `resume.mismatch`, write-ahead `tool.intent`, unconfirmed side effects, ruled-out guard |
-| Compaction test matrix (Stage 3.10) | ❌ not started |
+| Compaction test matrix (Stage 3.10) | ✅ done: 10 synthetic anchor sessions, reconciliation, forced hook (`benchmarks/compaction-recall/`) |
 | `src/quality` (Stage 4) | ❌ not started |
 | `src/progress` (Stage 5) | ❌ not started |
 | `src/intelligence`, LSP (Stage 6) | ❌ not started |
@@ -424,6 +424,41 @@ probes; report written to temp dir).
 
 #### Следующий шаг
 - 3.10 Compaction Test Matrix (`feat/stage3-recall`).
+
+### 3.10 Compaction Test Matrix — done (2026-12-16)
+
+#### Что сделано
+- `benchmarks/compaction-recall/sessions.json`: 10 синтетических сессий
+  (filler pairs 0…18) с якорями: решение, отброшенная гипотеза + причина,
+  результат теста, изменённый файл, урок неудачной попытки;
+  `README.md` и `REPORT.md` с фактической матрицей.
+- `src/context/compaction.ts`:
+  - `reconcileTaskState(state, messages)` — двусторонняя сверка TaskState с
+    последними 20 сообщениями (`state_only` / `message_only`); расхождения
+    возвращаются в `CompactionResult.divergences` и логируются в payload
+    `context.compacted`.
+  - `requiredAnchors` расширен якорями 3.10 (rejected hypothesis + reason,
+    test command/summary, changed files, failed-attempt lesson) —
+    anchor-валидация остаётся fail-closed.
+- `src/runtime/agent.ts` + `tests/helpers.ts`: хук `AgentOptions.forceCompaction`
+  (true → ручная компакция до следующего хода, `reason: "manual"`).
+- `tests/compaction.test.ts`: +12 тестов — `anchor 1…10 survives compaction in
+  state and context`, `reconciliation logs divergence`, `forced compaction hook
+  works`.
+
+#### Тестирование
+- `npm test` → 174/174 pass (`tests/compaction.test.ts` — 17/17).
+- `npm run typecheck` → зелёный; `npm run build` → зелёный.
+
+#### Live-прогон
+- Не выполнялся: 3.10 — синтетическая L2-матрица компакции, live-бенчмарк не
+  требуется (Stage Review S3-REVIEW отдельным пунктом).
+
+#### Открытые вопросы / блокеры
+- Нет.
+
+#### Следующий шаг
+- S3-REVIEW Stage 3 Review (`docs/stage3-review`).
 
 ## Known issues
 
