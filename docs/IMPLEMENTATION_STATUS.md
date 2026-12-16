@@ -1,15 +1,15 @@
 # DeepForge — Implementation Status
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
-**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage Review ещё не запускался — Stage 3 не реализован).
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **121 automated tests pass.**
+**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage Review ещё не запускался — Stage 3 в процессе: 3.1–3.3 done).
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **131 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **121/121 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **131/131 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -27,7 +27,8 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 | `src/observability/*` + `scripts/trace-view.ts` | ✅ | JSONL trace (`<id>.trace.jsonl`, `DEEPFORGE_TRACE_ENABLED` default true): `tool.called`, `context.compacted`, `loop.detected`; `trace-view` CLI reconstructs context decisions |
 | `src/sdk.ts` | ✅ | `spawnDeepforge()` — process contract for supervisors |
 | `src/storage/session-store.ts` | ✅ | JSONL transcript, `.state.json`, usage, snapshots |
-| `src/tools/index.ts` + tools/* | ✅ | 8 tools, schema validation, path/symlink protection |
+| `src/task/*` | ✅ | TaskState + Evidence (3.3): atomic flat session files, updater, evidence ids |
+| `src/tools/index.ts` + tools/* | ✅ | 9 tools incl. `update_task_state`, schema validation, path/symlink protection |
 | `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
 | `src/usage/*` | ✅ | usage normalization, price schedules, cost ledger |
 | `src/benchmark/*` + `scripts/benchmark.ts` | ✅ | task schema (proof/guard roles), clone-URL resolution, isolated workspace prep, acceptance checks with verify-file injection, activity invariant, vacuous-task guard, mechanical metrics, JSON+MD reports, kill-resume watcher; `npm run benchmark` |
@@ -35,9 +36,10 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Tests
 
-✅ **121 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **131 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget (7) + budget fail-closed (9:
-`tests/budget.test.ts`) + trace (6: `tests/trace.test.ts`) + 6 real-process
+`tests/budget.test.ts`) + trace (6: `tests/trace.test.ts`) + task-state
+(10: `tests/task-state.test.ts`) + 6 real-process
 integration tests
 (`tests/process/process.test.ts`) + 33 benchmark harness tests
 (`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
@@ -55,7 +57,8 @@ probes; report written to temp dir).
 | Area | Status |
 |---|---|
 | `src/observability/*` (Stage 3.1) | ✅ done: trace writer + `trace-view` |
-| `src/context`, `src/task` (Stage 3) | ❌ not started |
+| `src/task` (Stage 3.3) | ✅ done: TaskState + Evidence, updater, `update_task_state` |
+| `src/context` (Stage 3) | ❌ not started |
 | `src/quality` (Stage 4) | ❌ not started |
 | `src/progress` (Stage 5) | ❌ not started |
 | `src/intelligence`, LSP (Stage 6) | ❌ not started |
@@ -132,7 +135,50 @@ probes; report written to temp dir).
   канал `DEEPFORGE_BUDGET_REQUESTS` теперь доступен.
 
 #### Следующий шаг
-- 3.3 TaskState + Evidence (`feat/stage3-task-state`).
+- 3.4 Workspace Scanner (`feat/stage3-scanner`).
+
+### 3.3 TaskState + Evidence — done (2026-12-16)
+
+#### Что сделано
+- `src/task/types.ts`: финальные интерфейсы `TaskState`, `Evidence`,
+  `AcceptanceCriterion`, `PlanStep`, `emptyTaskState`.
+- `src/task/store.ts`: персистентность `.deepforge/sessions/<id>.task-state.json`
+  и `<id>.evidence.json` (плоский layout, атомарная запись tmp+rename);
+  `loadTaskState`/`loadEvidence` различают `ok`/`missing`/`corrupt`;
+  `makeEvidenceId` = `ev_` + sha1(`${type}:${ref}:${summary}:${at}`).slice(0,16).
+- `src/task/updater.ts`: `TaskStateUpdater` с методами `addDecision`,
+  `addVerifiedFact`, `markHypothesis`, `updateInspectedFile`, `addTestResult`,
+  `setNextAction`, `updatePlan`, `addFailedAttempt`, `addOpenQuestion`
+  (+ `setGoal`, `addConstraint`, `addCriterion`, `setCriteria`, `addChangedFile`,
+  `addEvidence`); каждый пишет `taskstate.updated`, `updatePlan` — `plan.updated`,
+  новые evidence — `evidence.added`. Ссылки на evidence валидируются;
+  evidence/verifiedFacts/ruled-out записи не удаляются никогда.
+- `src/tools/task-state-tools.ts`: tool `update_task_state` (zod-валидация
+  строгих операций семантики, category `read`, session-internal, без
+  workspace-эффектов); зарегистрирован в `createDefaultTools()`.
+- `src/runtime/agent.ts`: загрузка TaskState+Evidence в `run()`, fail-safe
+  отказ при corrupt state/evidence (до обращения к провайдеру); автозаполнение
+  из tool-событий: `read_file` → `inspectedFiles` (+sha1 hash), `write_file`/
+  `apply_patch` → `changedFiles`, тестовые команды `run_command` →
+  `testResults` + `Evidence(test)`. `ToolContext` расширен `sessionId` и
+  `taskStateUpdater` (обратно совместимо).
+- `tests/task-state.test.ts`: 10 тестов, включая все 8 обязательных имён,
+  плюс reachability `update_task_state` из `Agent.run()` и автозаполнение
+  `changedFiles`/`testResults`.
+
+#### Тестирование
+- `npm test` → 131/131 pass.
+- `npm run typecheck` → зелёный; `npm run build` → зелёный.
+
+#### Live-прогон
+- Не выполнялся: не требуется для unit/integration-приёмки 3.3 (live-бенчмарк
+  не запускался, лимит токенов не расходовался).
+
+#### Открытые вопросы / блокеры
+- Нет.
+
+#### Следующий шаг
+- 3.4 Workspace Scanner (`feat/stage3-scanner`).
 
 ## Known issues
 

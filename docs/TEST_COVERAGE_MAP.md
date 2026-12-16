@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 121 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 131 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -109,6 +109,25 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 121 tot
   `getBudgetReport()` и unknown cost в отчёте; `budget.exceeded` в трейсе.
 - Не защищено: live-провайдер; opt-out warning в `runAgent` (только trace);
   runner-нейтрализатор бюджетов (known issue #12).
+
+## tests/task-state.test.ts (10 tests)
+- Тестируемые src-модули: `src/task/{types,store,updater}.ts`,
+  `src/tools/task-state-tools.ts`, `src/tools/index.ts`,
+  `src/runtime/agent.ts` (TaskState integration/auto-fill/corrupt fail-safe),
+  `src/types.ts` (`ToolContext`).
+- Защищённое поведение: round-trip TaskState+Evidence без потерь; реальный
+  kill дочернего процесса и идентичная перезагрузка; атомарная запись
+  tmp+rename (stale tmp не влияет); все evidenceIds критериев/плана/facts/
+  testResults резолвятся, неизвестный evidenceId отклоняется; runtime
+  автозаполняет `inspectedFiles` (+sha1 hash), `changedFiles` и `testResults`
+  с Evidence(test); `update_task_state` отклоняет невалидные/лишние/
+  механические операции (zod) и доступен из `Agent.run()`; corrupt
+  task-state/evidence → fail-safe отказ без вызова провайдера; ни одна
+  операция не удаляет evidence, verifiedFacts, ruled-out files и rejected
+  гипотезы; трейс `taskstate.updated`, `plan.updated`, `evidence.added`.
+- Не защищено: реконструкция TaskState из истории сообщений (3.8–3.10);
+  контекстная сборка/исключение ruled-out из контекста (3.6, 3.8–3.10);
+  live-провайдер.
 
 ## tests/process/process.test.ts (6 tests)
 - Тестируемые src-модули: `cli.ts`, `sdk.ts` (`spawnDeepforge`),

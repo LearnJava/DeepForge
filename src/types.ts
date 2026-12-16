@@ -1,3 +1,5 @@
+import type { TaskStateUpdater } from "./task/updater.js";
+
 export type Role = "system" | "user" | "assistant" | "tool";
 
 export interface ToolCall {
@@ -110,6 +112,10 @@ export interface ToolContext {
   maxCommandSeconds?: number;
   /** Aborted on Ctrl+C; tools that spawn processes should observe it. */
   signal?: AbortSignal;
+  /** Current session id, set by the runtime. */
+  sessionId?: string;
+  /** Session TaskState updater, set by the runtime (session-internal tools). */
+  taskStateUpdater?: TaskStateUpdater;
 }
 
 export interface ToolResult {
