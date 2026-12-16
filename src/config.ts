@@ -104,7 +104,7 @@ export function loadConfig(cwd = process.cwd()): AppConfig {
       ...(env.DEEPFORGE_BUDGET_USD !== undefined ? { maxCostUsd: env.DEEPFORGE_BUDGET_USD } : {}),
       ...(env.DEEPFORGE_BUDGET_TOKENS !== undefined ? { maxTotalTokens: env.DEEPFORGE_BUDGET_TOKENS } : {})
     },
-    permissions: parsePolicyEnv(process.env),
+    permissions: parsePolicyEnv(env as unknown as Record<string, string | undefined>),
     priceSchedulePath: env.DEEPFORGE_PRICE_SCHEDULE
       ? path.resolve(cwd, env.DEEPFORGE_PRICE_SCHEDULE)
       : ""

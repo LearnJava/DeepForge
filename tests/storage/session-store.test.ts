@@ -80,8 +80,12 @@ test("stale lock from dead pid is broken", async () => {
   const ws = await tempWorkspace();
   const dir = path.join(ws, ".deepforge", "sessions");
   await fs.mkdir(dir, { recursive: true });
-  // PID 999999 almost certainly does not exist.
-  await fs.writeFile(path.join(dir, "s-stale.lock"), JSON.stringify({ pid: 999999, sessionId: "s-stale" }), "utf8");
+  // PID 999999 almost certainly does not exist. Backdate past the dead-PID
+  // grace period so the lock counts as stale.
+  const lockFile = path.join(dir, "s-stale.lock");
+  await fs.writeFile(lockFile, JSON.stringify({ pid: 999999, sessionId: "s-stale" }), "utf8");
+  const old = new Date(Date.now() - 120_000);
+  await fs.utimes(lockFile, old, old);
   const lock = acquireSessionLock(ws, "s-stale");
   lock.release();
 });

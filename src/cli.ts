@@ -13,14 +13,27 @@ import { createDefaultTools } from "./tools/index.js";
 import { Agent } from "./runtime/agent.js";
 import { PermissionGate } from "./runtime/permissions.js";
 import { acquireSessionLock, SessionLockError } from "./runtime/session-lock.js";
+import { EventLog } from "./runtime/event-log.js";
 import { loadPriceSchedules, findSchedule } from "./usage/pricing.js";
 import { estimateCost } from "./usage/cost-ledger.js";
 import type { PriceFile } from "./usage/pricing.js";
 import { summarizeUsage, formatSummary, type UsageRecord } from "./usage/report.js";
-import type { ApprovalAnswer, PermissionCategory } from "./types.js";
+import type { AgentStatus, ApprovalAnswer, PermissionCategory } from "./types.js";
 
 const execFileAsync = promisify(execFile);
 const VERSION = "0.1.0-dev";
+
+/** Process exit codes — stable contract for process supervisors (AgentForge). */
+export const EXIT_CODES: Record<AgentStatus | "usage_error" | "lock_conflict", number> = {
+  completed: 0,
+  failed: 1,
+  usage_error: 2,
+  lock_conflict: 3,
+  cancelled: 130, // 128 + SIGINT
+  budget_exceeded: 4,
+  max_turns_reached: 5,
+  awaiting_approval: 6
+};
 
 function help(): void {
   console.log(`DeepForge ${VERSION}
@@ -43,6 +56,9 @@ Environment:
   DEEPFORGE_WORKSPACE, DEEPFORGE_MAX_TURNS
   DEEPFORGE_PERMISSION_{READ,WRITE,EXECUTE,DESTRUCTIVE,NETWORK}=deny|ask|allow|session
   DEEPFORGE_BUDGET_USD, DEEPFORGE_BUDGET_TOKENS
+  Headless/process mode (see docs/PROCESS_CONTROL.md):
+  DEEPFORGE_TASK, DEEPFORGE_SESSION_ID, DEEPFORGE_COMMAND=run|resume,
+  DEEPFORGE_YES=1, DEEPFORGE_EVENT_LOG=<path-to-jsonl>
 `);
 }
 
@@ -52,6 +68,12 @@ async function askApproval(
   description: string,
   preview?: string
 ): Promise<ApprovalAnswer> {
+  // Non-interactive stdin (spawned process, pipe): never block on a prompt.
+  // Safe default is deny; use DEEPFORGE_YES=1 or explicit permission policies.
+  if (!stdin.isTTY) {
+    console.error(`[approval] ${toolName} [${category}] — non-interactive session, auto-denied`);
+    return "deny";
+  }
   const rl = readline.createInterface({ input: stdin, output: stdout });
   try {
     console.log(`\n[approval required] ${toolName} [${category}]`);
@@ -82,7 +104,7 @@ function createAgent(
   store: SessionStore,
   askUser = askApproval,
   autoYes = false,
-  overrides: { model?: string; gate?: PermissionGate; schedules?: Schedules } = {}
+  overrides: { model?: string; gate?: PermissionGate; schedules?: Schedules; eventLog?: EventLog } = {}
 ) {
   const provider = new DeepSeekProvider(config.apiKey, config.baseUrl, config.timeoutMs);
   const gate = overrides.gate ?? new PermissionGate(config.permissions);
@@ -106,29 +128,54 @@ function createAgent(
     budget: config.budget,
     permissions: gate,
     ...(costEstimator ? { costEstimator } : {}),
+    ...(overrides.eventLog ? {
+      onEvent: (event: { type: string; data?: Record<string, unknown> }) => {
+        const type = event.type === "tool_call" || event.type === "tool_result" ? "tool_activity"
+          : event.type === "llm_request" ? "llm_request" : event.type === "llm_response" ? "llm_response"
+          : event.type;
+        overrides.eventLog!.emit(type, event.data ?? {});
+      }
+    } : {}),
     askUser: autoYes ? async () => "allow" : askUser
   });
 }
 
-async function runAgent(config: ReturnType<typeof loadConfig>, store: SessionStore, task: string | undefined, sessionId: string, resume: boolean, autoYes: boolean): Promise<void> {
+async function runAgent(config: ReturnType<typeof loadConfig>, store: SessionStore, task: string | undefined, sessionId: string, resume: boolean, autoYes: boolean): Promise<AgentStatus> {
   if (!config.model) throw new Error("DEEPSEEK_MODEL is missing.");
   if (!config.apiKey) throw new Error("DEEPSEEK_API_KEY is missing. Set it in .env.");
   const lock = acquireSessionLock(config.workspace, sessionId);
+  const eventLog = process.env.DEEPFORGE_EVENT_LOG
+    ? new EventLog(process.env.DEEPFORGE_EVENT_LOG, sessionId)
+    : undefined;
   const controller = new AbortController();
   const onSigint = () => {
     console.log("\nInterrupt received — finishing current step and saving state...");
     controller.abort();
   };
+  const onSigterm = () => {
+    console.log("\nSIGTERM received — aborting and saving state...");
+    controller.abort();
+  };
   process.on("SIGINT", onSigint);
+  process.on("SIGTERM", onSigterm);
   try {
+    eventLog?.emit("session_started", { pid: process.pid, model: config.model, workspace: config.workspace });
+    eventLog?.emit("task_started", { task: task ?? "(resume)", resume });
     const schedules = await loadPriceSchedules(config.priceSchedulePath);
-    const agent = createAgent(config, store, askApproval, autoYes, { schedules });
+    const agent = createAgent(config, store, async (name, category, description, preview) => {
+      eventLog?.emit("approval_required", { tool: name, category });
+      return askApproval(name, category, description, preview);
+    }, autoYes, { schedules, ...(eventLog ? { eventLog } : {}) });
     const result = await agent.run(task, sessionId, resume, controller.signal);
     console.log(`\n[${result.status}] turns=${result.turnsUsed} toolCalls=${result.toolCallsUsed}`);
     console.log(result.answer);
     console.log(`\nSession: ${sessionId}`);
+    eventLog?.emit(`task_${result.status}`, { turns: result.turnsUsed, toolCalls: result.toolCallsUsed });
+    eventLog?.emit("session_finished", { status: result.status });
+    return result.status;
   } finally {
     process.off("SIGINT", onSigint);
+    process.off("SIGTERM", onSigterm);
     lock.release();
   }
 }
@@ -255,11 +302,22 @@ async function cmdUsage(store: SessionStore, config: ReturnType<typeof loadConfi
 }
 
 async function main(): Promise<void> {
-  const [command, ...args] = process.argv.slice(2);
+  let [command, ...args] = process.argv.slice(2);
   if (command === "--help" || command === "-h") return help();
 
   const config = loadConfig();
   const store = new SessionStore(config.workspace);
+
+  // Headless process mode: `deepforge` with no TTY stdin and DEEPFORGE_TASK
+  // set behaves like `deepforge run` (used by process supervisors).
+  const envTask = process.env.DEEPFORGE_TASK;
+  const envCommand = process.env.DEEPFORGE_COMMAND;
+  if ((!command || command === "chat") && envTask && !stdin.isTTY) {
+    command = envCommand === "resume" ? "resume" : "run";
+    args = envCommand === "resume"
+      ? [process.env.DEEPFORGE_SESSION_ID ?? "", ...(envTask ? [envTask] : [])].filter(Boolean)
+      : [envTask];
+  }
 
   // Bare `deepforge` or `deepforge chat` starts the interactive REPL.
   if (!command || command === "chat") {
@@ -288,27 +346,35 @@ async function main(): Promise<void> {
     const resumeIdx = args.indexOf("--resume");
     const sessionIdx = args.indexOf("--session");
     const resumeId = resumeIdx >= 0 ? args[resumeIdx + 1] : undefined;
-    const givenId = sessionIdx >= 0 ? args[sessionIdx + 1] : undefined;
-    const autoYes = args.includes("--yes") || args.includes("-y");
+    // Precedence: CLI flag > DEEPFORGE_SESSION_ID env.
+    const givenId = (sessionIdx >= 0 ? args[sessionIdx + 1] : undefined) ?? process.env.DEEPFORGE_SESSION_ID;
+    const autoYes = args.includes("--yes") || args.includes("-y")
+      || process.env.DEEPFORGE_YES === "1" || process.env.DEEPFORGE_YES === "true";
     const skip = new Set<number>();
     for (const [i, a] of args.entries()) {
       if (a === "--resume" || a === "--session" || a === "--yes" || a === "-y") skip.add(i);
       if ((a === "--resume" || a === "--session") && args[i + 1]) skip.add(i + 1);
     }
-    const task = args.filter((_, i) => !skip.has(i)).join(" ").trim();
+    // CLI positional task > DEEPFORGE_TASK env.
+    const task = args.filter((_, i) => !skip.has(i)).join(" ").trim() || envTask || "";
     const sessionId = resumeId ?? givenId ?? newSessionId();
     // --session/--resume continue an existing session; a fresh id starts new.
     const hasHistory = (await store.getMessages(sessionId)).length > 0;
     console.log(`DeepForge | model=${config.model || "?"} | workspace=${config.workspace}`);
     console.log(`Session: ${sessionId}${hasHistory ? " (resumed)" : ""}`);
-    return runAgent(config, store, task || undefined, sessionId, hasHistory, autoYes);
+    const status = await runAgent(config, store, task || undefined, sessionId, hasHistory || resumeId !== undefined || resumeIdx >= 0, autoYes);
+    process.exitCode = EXIT_CODES[status];
+    return;
   }
 
   if (command === "resume") {
     const [sessionId, ...rest] = args;
-    if (!sessionId) throw new Error("Usage: deepforge resume <session-id> [task...]");
-    const task = rest.join(" ").trim();
-    return runAgent(config, store, task || undefined, sessionId, true, false);
+    const sid = sessionId || process.env.DEEPFORGE_SESSION_ID;
+    if (!sid) throw new Error("Usage: deepforge resume <session-id> [task...]");
+    const task = rest.join(" ").trim() || envTask || "";
+    const status = await runAgent(config, store, task || undefined, sid, true, process.env.DEEPFORGE_YES === "1" || process.env.DEEPFORGE_YES === "true");
+    process.exitCode = EXIT_CODES[status];
+    return;
   }
 
   if (command === "session") {
@@ -331,6 +397,11 @@ async function main(): Promise<void> {
 }
 
 main().catch(error => {
+  if (error instanceof SessionLockError) {
+    console.error(`DeepForge: ${error.message}`);
+    process.exitCode = EXIT_CODES.lock_conflict;
+    return;
+  }
   console.error(`DeepForge error: ${error instanceof Error ? error.message : String(error)}`);
-  process.exitCode = 1;
+  process.exitCode = EXIT_CODES.usage_error;
 });

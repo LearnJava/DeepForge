@@ -19,10 +19,13 @@
 - [x] Live DeepSeek smoke test verified
 - [ ] Structured compaction (Stage 4)
 
-## M1.5 — Process-per-session ✅
+## M1.5 — Process-per-session ✅ (Stage 2)
 - [x] `run --session <id>`, `resume <id>`
-- [x] Session lockfile with stale detection
-- [x] Independent budgets/permissions/history per session
+- [x] Session lockfile: PID liveness, ownership token, atomic stale recovery, exit 3 on conflict
+- [x] Independent budgets/permissions/history per session (verified by real-process tests)
+- [x] Headless env contract + stable exit codes (docs/PROCESS_CONTROL.md)
+- [x] `spawnDeepforge()` SDK for supervisors (AgentForge), stop/escalation, JSONL event log
+- [x] Crash → resume and stop → resume verified with real child processes
 
 ## M2 — Safe editing
 - [ ] Unified diff preview and patch application

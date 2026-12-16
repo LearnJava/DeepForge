@@ -66,6 +66,11 @@ export type AgentStatus =
   | "max_turns_reached"
   | "awaiting_approval";
 
+export interface AgentEvent {
+  type: "llm_request" | "llm_response" | "tool_call" | "tool_result" | "turn_start" | "turn_end";
+  data?: Record<string, unknown>;
+}
+
 export interface AgentResult {
   status: AgentStatus;
   answer: string;
