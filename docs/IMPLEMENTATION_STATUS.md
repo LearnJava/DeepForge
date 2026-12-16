@@ -1,15 +1,15 @@
 # DeepForge — Implementation Status
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
-**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED; Stage 4: 4.1–4.6 done; S4-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M, см. `benchmarks/reviews/stage-3/REPORT.md`, `benchmarks/reviews/stage-4/REPORT.md`, `docs/questions/S3-REVIEW.md`, `docs/questions/S4-REVIEW.md`).
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **234 automated tests pass.**
+**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED; Stage 4: 4.1–4.6 done; S4-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M; Stage 5: 5.1–5.3 done; S5-REVIEW — L3 выполнен по ADR-013, verdict **FAIL**; см. `benchmarks/reviews/stage-3/REPORT.md`, `benchmarks/reviews/stage-4/REPORT.md`, `benchmarks/reviews/stage-5/REPORT.md`, `docs/questions/S3-REVIEW.md`, `docs/questions/S4-REVIEW.md`, `docs/questions/S5-REVIEW.md`).
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **236 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **234/234 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **236/236 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -46,12 +46,12 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 | `src/tools/index.ts` + tools/* | ✅ | 9 tools incl. `update_task_state`, schema validation, path/symlink protection |
 | `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
 | `src/usage/*` | ✅ | usage normalization, price schedules, cost ledger |
-| `src/benchmark/*` + `scripts/benchmark.ts` | ✅ | task schema (proof/guard roles), clone-URL resolution, isolated workspace prep, acceptance checks with verify-file injection, activity invariant, vacuous-task guard, mechanical metrics, JSON+MD reports, kill-resume watcher; `npm run benchmark` |
-| `src/benchmark/acceptance.ts` + `scripts/acceptance.ts` | ✅ | Stage Review verdict engine: gates.json gates (probe/target/guard/wiring/veto/final), median N=3, double-baseline noise band, delta beyond noise, per-task veto, trace wiring presence, `REPORT.md`; `npm run acceptance -- --stage N`; exit 0 PASS / 1 FAIL |
+| `src/benchmark/*` + `scripts/benchmark.ts` | ✅ | task schema (proof/guard roles), clone-URL resolution, isolated workspace prep, acceptance checks with verify-file injection, activity invariant, vacuous-task guard, mechanical metrics incl. ADR-013 `noProgressTokenShare`/`falseInterventions`, JSON+MD reports, kill-resume watcher, `--progress on|off`, per-task trace/transcript/bench-events artifact persistence and workspace cleanup; `npm run benchmark` |
+| `src/benchmark/acceptance.ts` + `scripts/acceptance.ts` | ✅ | Stage Review verdict engine: gates.json gates (probe/target/guard/wiring/veto/final), median N=3, double-baseline noise band, delta beyond noise, per-task veto, trace wiring presence incl. derived `strategyChangeAfterLoop` (ADR-013), `REPORT.md`; `npm run acceptance -- --stage N`; exit 0 PASS / 1 FAIL |
 
 ## Tests
 
-✅ **234 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **236 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget (7) + budget fail-closed (9:
 `tests/budget.test.ts`) + trace (6: `tests/trace.test.ts`) + task-state
 (10: `tests/task-state.test.ts`) + scanner (6: `tests/scanner.test.ts`) +
@@ -62,16 +62,17 @@ compaction (17: `tests/compaction.test.ts`) + resume (6: `tests/resume.test.ts`)
 `tests/loop-detection.test.ts`) + next-action-controller (6:
 `tests/controller.test.ts`) + 6 real-process
 integration tests
-(`tests/process/process.test.ts`) + 33 benchmark harness tests
+(`tests/process/process.test.ts`) + 34 benchmark harness tests
 (`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
 calibration/isolation/probe/reReadRatio (9) + clone-URL resolve (7) +
 harness correctness — cwd, activity invariant, vacuous/guard/manual-gated,
 injection lifecycle, patch ordering (8) + 0.3.2 fidelity — flat/nested
 tool_calls, golden counts, timeout marker, params timeout, workspace-prep
-isolation, kill boundary (9) + 6 acceptance engine tests
+isolation, kill boundary (9) + ADR-013 progress share/false interventions (1)
++ 7 acceptance engine tests
 (`tests/acceptance.test.ts`: all gates met, per-task veto, delta within
 noise band, missing wiring events, metric gaming via guard, unmet/missing
-probes; report written to temp dir).
+probes, derived `strategyChangeAfterLoop`; report written to temp dir).
 
 ## Stage 3–7 (not started)
 
@@ -87,12 +88,12 @@ probes; report written to temp dir).
 | `src/context/resume.ts` (Stage 3.9) | ✅ done: TaskState+Evidence resume ContextPack, `resume.mismatch`, write-ahead `tool.intent`, unconfirmed side effects, ruled-out guard |
 | Compaction test matrix (Stage 3.10) | ✅ done: 10 synthetic anchor sessions, reconciliation, forced hook (`benchmarks/compaction-recall/`) |
 | `src/quality` (Stage 4) | 🟡 4.1 done (diff-inspector); 4.2 done (test-discovery); 4.3 done (test-runner); 4.4 done (failure-classifier); 4.5 done (completion-verifier); 4.6 done (policy); S4-REVIEW BLOCKED (без live L3, бюджет 9.7M/10M) |
-| `src/progress` (Stage 5) | 🟡 5.1 done (progress tracker); 5.2 done (semantic loop detection); 5.3 done (next action controller); S5-REVIEW not started |
+| `src/progress` (Stage 5) | 🟡 5.1 done (progress tracker); 5.2 done (semantic loop detection); 5.3 done (next action controller); S5-REVIEW done — L3 verdict FAIL (targets/guards/veto, probes+wiring green; `benchmarks/reviews/stage-5/REPORT.md`) |
 | `src/intelligence`, LSP (Stage 6) | ❌ not started |
 | `src/memory`, project cache (Stage 7) | ❌ not started |
 | Benchmark harness (phase 0.3) | ✅ harness done |
 | Benchmark baseline (phase 0.4) | 🟡 partial-final (2026-12-16): 18 прогонов (9×2) и `REPORT.md` есть, цифры сверены с `report.json`; blocked/не снято — `run-2/*.bench-events.jsonl` не сохранены (known issue #13), повтор запрещён бюджетом ≈9.7M/10M (см. `REPORT.md`, `docs/questions/0.4.md` Addendum 5–6) |
-| Benchmark acceptance run engine (phase 0.5, `scripts/acceptance.ts`) | ✅ engine implemented (`src/benchmark/acceptance.ts` + CLI; `npm run acceptance -- --stage N`); live Stage Review not run — S3-REVIEW и S4-REVIEW BLOCKED по бюджету (≈9.7M/10M, остаток ≈0.3M), candidate runs/traces отсутствуют (см. `benchmarks/reviews/stage-3/REPORT.md`, `benchmarks/reviews/stage-4/REPORT.md`) |
+| Benchmark acceptance run engine (phase 0.5, `scripts/acceptance.ts`) | ✅ engine implemented (`src/benchmark/acceptance.ts` + CLI; `npm run acceptance -- --stage N`); S3-REVIEW и S4-REVIEW BLOCKED по бюджету (≈9.7M/10M, остаток ≈0.3M), candidate runs/traces отсутствуют; S5-REVIEW выполнен live L3 по ADR-013: verdict FAIL (`benchmarks/reviews/stage-5/REPORT.md`) |
 
 ## Stage 3 progress
 
@@ -882,6 +883,58 @@ probes; report written to temp dir).
 #### Следующий шаг
 - S5-REVIEW Stage 5 Review (`docs/stage5-review`).
 
+### S5-REVIEW Stage 5 Review — done (2026-12-17)
+
+#### Что сделано
+- Владелец выбрал вариант B (доп. бюджет) и затем вариант A в Addendum 1:
+  принят `docs/DECISIONS.md` ADR-013 до live-прогонов — формулы
+  `noProgressTokenShare` (транскрипт + `bench-events.jsonl`, механические
+  progress-сигналы хода), `falseInterventions` (trace-события с
+  `controllerStrategy` в успешных прогонах), delta-цель
+  `noProgressTokenShareDelta`, производный wiring `strategyChangeAfterLoop`
+  (loop.detected → другой `tool.called` по `callKey`), порог
+  `falseInterventions <= 2`; `benchmarks/gates.json` обновлён в рамках ADR.
+- `src/benchmark/metrics.ts`/`report.ts`: новые метрики; `acceptance.ts` —
+  производный wiring; `src/runtime/agent.ts`: `callKey` в `tool.called` и
+  `loop.detected`; `scripts/benchmark.ts`: `--progress on|off`, копирование
+  `*.trace.jsonl`, `*.transcript.jsonl`, `*.bench-events.jsonl` для каждой
+  задачи и очистка временного workspace после задачи (фикс ENOSPC).
+- L2 probes: `stallChangesStrategy` (3 теста контроллера) и
+  `healthyRunNoFalsePositive` (2 теста loop-detection) зелёные →
+  `benchmarks/reviews/stage-5/probes.json`.
+- Live L3: свежий double baseline `--progress off`
+  (`benchmarks/baselines/stage5-progress-off/run-{1,2}`) и N=3 candidate
+  (`benchmarks/reviews/stage-5/runs/run-{1,2,3}`), traces в
+  `benchmarks/reviews/stage-5/traces/`; `npm run acceptance -- --stage 5`
+  записал `benchmarks/reviews/stage-5/REPORT.md`.
+
+#### Тестирование
+- `npm test` → 236/236 pass.
+- `npm run typecheck` → зелёный; `npm run build` → зелёный.
+- `npm run acceptance -- --stage 5` → exit 1, verdict **FAIL**:
+  probes PASS; targets FAIL (`repeatedActionsHardReduction = -1.1905`,
+  `noProgressTokenShareDelta = +0.0093`); guards FAIL (`successRate 0.5556`
+  vs baseline `0.7778`, `falseInterventions = 16` vs `<= 2`); wiring PASS
+  (`loop.detected` 170, `strategyChangeAfterLoop` 151); veto FAIL
+  (`hard-ext-01`, `medium-02`).
+
+#### Live-прогон
+- Baseline run-1: 7/9 success, 2 362 713 токенов; run-2: 7/9, 1 656 372.
+- Candidate run-1: 5/9, 933 871; run-2: 5/9, 1 132 578; run-3: 6/9, 954 101.
+- Инциденты: две прерванные попытки baseline run-2 из-за ENOSPC потратили
+  ≈1.81M токенов; итог S5-REVIEW ≈8.85M токенов (baseline ≈5.83M, candidate
+  ≈3.02M). `costUsd: null` (ADR-008). Stage 5 не принят по L3.
+
+#### Открытые вопросы / блокеры
+- L3 FAIL: контроллер/детектор дают ложные интервенции, растят repeatedActions
+  на Hard, снижают success rate и ломают hard-ext-01/medium-02; нужны отдельные
+  fix-пункты и повторный Stage Review (итерация 1 из 3, пороги не менялись).
+- LSP не переносится раньше Stage 6 (данных нет, ADR-012).
+
+#### Следующий шаг
+- Stage 6.1 Symbol Index (`feat/stage6-symbols`) по `STATUS-P1.md`, отдельно
+  от фиксов Stage 5 по решению владельца.
+
 ## Known issues
 
 1. `run_command` risk classification is heuristic — unusual destructive
@@ -897,10 +950,11 @@ probes; report written to temp dir).
     neutralizer when a task JSON lacks `maxTokens` (all current tasks define
     `maxTokens`); `DEEPFORGE_BUDGET_REQUESTS` channel now exists in config,
     runner cleanup remains separate.
-13. `scripts/benchmark.ts` does not persist `*.bench-events.jsonl` per run
-    (only patches and hard-task transcripts), so raw event-logs are lost once
-    the temp workspace is deleted (`run-2` baseline artifacts). Fix in a
-    separate task; regenerating requires a re-run.
+13. Historical baseline `v0.2.0-stage2/run-2` has no `*.bench-events.jsonl`
+    (lost before fix) — regenerating requires a re-run. Fixed during
+    S5-REVIEW: `scripts/benchmark.ts` now persists `*.trace.jsonl`,
+    `*.transcript.jsonl`, `*.bench-events.jsonl` for every task and cleans up
+    the temp workspace after each task.
 
 Fixed during 3.9 (not known issues): `mutatingToolUsed` is persisted in
 RuntimeState (verification snapshot is no longer skipped after resume);

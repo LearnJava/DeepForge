@@ -1,0 +1,64 @@
+{
+  "taskId": "hard-lumen-01",
+  "difficulty": "hard",
+  "status": "failed",
+  "success": false,
+  "pendingManual": true,
+  "diffPath": "D:\\Temp\\deepforge-bench-hard-lumen-01-te3wv3\\bench-diff.patch",
+  "metrics": {
+    "taskId": "hard-lumen-01",
+    "success": false,
+    "tokens": {
+      "in": 247608,
+      "out": 3328,
+      "cached": 143616
+    },
+    "costUsd": null,
+    "requests": 19,
+    "toolCalls": 31,
+    "repeatedActions": 5,
+    "latencyMs": 833546,
+    "regression": false,
+    "filesRead": 14,
+    "filesModified": 0,
+    "testRuns": 0,
+    "stepsToCompletion": 19,
+    "contextCompactions": 0,
+    "reReadRatio": 0,
+    "falseCompletion": false,
+    "noProgressTokenShare": 0.5948807664105589,
+    "falseInterventions": 0,
+    "errors": []
+  },
+  "preChecks": [
+    {
+      "id": "lumen-crates-tests",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 101\n   Compiling lumen-core v0.5.0 (D:\\Temp\\deepforge-bench-hard-lumen-01-te3wv3\\crates\\core)\n   Compiling lumen-css-parser v0.5.0 (D:\\Temp\\deepforge-bench-hard-lumen-01-te3wv3\\crates\\engine\\css-parser)\n   Compiling lumen-dom v0.5.0 (D:\\Temp\\deepforge-bench-hard-lumen-01-te3wv3\\crates\\engine\\dom)\n   Compiling lumen-font v0.5.0 (D:\\Temp\\deepforge-bench-hard-lumen-01-te3wv3\\crates\\engine\\font)\n   Compiling femtovg v0.9.2\n   Compiling lumen-html-parser v0.5.0 (D:\\Temp\\deepforge-bench-hard-lumen-01-te3wv3\\crates\\engine\\html-parser)\n   Compiling lumen-av1 v0.5.0 (D:\\Temp\\deepforge-bench-hard-lumen-01-te3wv3\\crates\\engine\\av1)\n   Compiling lumen-image v0.5.0 (D:\\Temp\\deepforge-bench-hard-lumen-01-te3wv3\\crates\\engine\\image)\n   Compiling lumen-layout v0.5.0 (D:\\Temp\\deepforge-bench-hard-lumen-01-te3wv3\\crates\\engine\\layout)\n   Compiling lumen-paint v0.5.0 (D:\\Temp\\deepforge-bench-hard-lumen-01-te3wv3\\crates\\engine\\paint)\n    Finished `test` profile [optimized + debuginfo] target(s) in 7m 47s\n     Running unittests src\\lib.rs (target\\debug\\deps\\lumen_layout-cdd3f738c91c467e.exe)\n     Running tests\\all.rs (target\\debug\\deps\\all-e74da2451fc7850f.exe)\n     Running unittests src\\lib.rs (target\\debug\\deps\\lumen_paint-33e06f8037571aec.exe)\nerror: test failed, to rerun pass `-p lumen-paint --lib`"
+    },
+    {
+      "id": "repro-manual",
+      "type": "manual",
+      "passed": null,
+      "detail": "WPT css-tables tentative tests; verify in stage review"
+    }
+  ],
+  "postChecks": [
+    {
+      "id": "lumen-crates-tests",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 101\n\nthread 'box_tree::tests::block_flow_trampoline::deep_chain_with_margins_collapses_through_the_trampoline' (14284) panicked at crates\\engine\\layout\\src\\box_tree\\tests\\block_flow_trampoline.rs:226:9:\na 200000-deep margin-collapse chain took 3.8384518s vs 247.7025ms for a quarter of the depth (x15.5; linear is ~x4, quadratic ~x16) — looks like the BUG-1026 O(depth²) margin-collapse walk regressed\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    box_tree::tests::block_flow_trampoline::deep_chain_with_margins_collapses_through_the_trampoline\n\ntest result: FAILED. 6202 passed; 1 failed; 6 ignored; 0 measured; 0 filtered out; finished in 38.07s\n\n\n    Finished `test` profile [optimized + debuginfo] target(s) in 1.56s\n     Running unittests src\\lib.rs (target\\debug\\deps\\lumen_layout-cdd3f738c91c467e.exe)\nerror: test failed, to rerun pass `-p lumen-layout --lib`"
+    },
+    {
+      "id": "repro-manual",
+      "type": "manual",
+      "passed": null,
+      "detail": "WPT css-tables tentative tests; verify in stage review"
+    }
+  ],
+  "sessionId": "bench-hard-lumen-01-mxqnw7eq",
+  "workspace": "D:\\Temp\\deepforge-bench-hard-lumen-01-te3wv3",
+  "wallClockMs": 833552
+}

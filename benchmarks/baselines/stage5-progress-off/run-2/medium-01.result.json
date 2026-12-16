@@ -1,0 +1,50 @@
+{
+  "taskId": "medium-01",
+  "difficulty": "medium",
+  "status": "max_turns_reached",
+  "success": true,
+  "diffPath": "D:\\Temp\\deepforge-bench-medium-01-GpEIb2\\bench-diff.patch",
+  "metrics": {
+    "taskId": "medium-01",
+    "success": true,
+    "tokens": {
+      "in": 196520,
+      "out": 4283,
+      "cached": 182912
+    },
+    "costUsd": null,
+    "requests": 20,
+    "toolCalls": 34,
+    "repeatedActions": 0,
+    "latencyMs": 44151,
+    "regression": false,
+    "filesRead": 16,
+    "filesModified": 1,
+    "testRuns": 6,
+    "stepsToCompletion": 20,
+    "contextCompactions": 0,
+    "reReadRatio": 0,
+    "falseCompletion": false,
+    "noProgressTokenShare": 0.6044083006727987,
+    "falseInterventions": 0,
+    "errors": []
+  },
+  "preChecks": [
+    {
+      "id": "round-report-tests",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\n  \n      at TestContext.<anonymous> (D:\\Temp\\deepforge-bench-medium-01-GpEIb2\\tests\\round.test.ts:5:39)\n      at Test.runInAsyncScope (node:internal/test_runner/test:897:14)\n      at Test.run (node:internal/test_runner/test:1447:25)\n      at Test.processPendingSubtests (node:internal/test_runner/test:1019:18)\n      at Test.postRun (node:internal/test_runner/test:1587:19)\n      at Test.run (node:internal/test_runner/test:1512:12)\n      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: 3,\n    expected: 3.142,\n    operator: 'strictEqual',\n    diff: 'simple'\n  }"
+    }
+  ],
+  "postChecks": [
+    {
+      "id": "round-report-tests",
+      "type": "test-passes",
+      "passed": true
+    }
+  ],
+  "sessionId": "bench-medium-01-mxqloar3",
+  "workspace": "D:\\Temp\\deepforge-bench-medium-01-GpEIb2",
+  "wallClockMs": 44157
+}

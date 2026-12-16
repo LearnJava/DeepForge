@@ -1,0 +1,64 @@
+{
+  "taskId": "hard-lumen-01",
+  "difficulty": "hard",
+  "status": "failed",
+  "success": false,
+  "pendingManual": true,
+  "diffPath": "D:\\Temp\\deepforge-bench-hard-lumen-01-JiBy7O\\bench-diff.patch",
+  "metrics": {
+    "taskId": "hard-lumen-01",
+    "success": false,
+    "tokens": {
+      "in": 646532,
+      "out": 8300,
+      "cached": 541184
+    },
+    "costUsd": null,
+    "requests": 34,
+    "toolCalls": 56,
+    "repeatedActions": 9,
+    "latencyMs": 1697050,
+    "regression": false,
+    "filesRead": 19,
+    "filesModified": 0,
+    "testRuns": 0,
+    "stepsToCompletion": 34,
+    "contextCompactions": 0,
+    "reReadRatio": 0,
+    "falseCompletion": false,
+    "noProgressTokenShare": 0.7936692159210301,
+    "falseInterventions": 0,
+    "errors": []
+  },
+  "preChecks": [
+    {
+      "id": "lumen-crates-tests",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 101\n   Compiling smol_str v0.2.2\n   Compiling imgref v1.12.1\n   Compiling glow v0.13.1\n   Compiling fnv v1.0.7\n   Compiling lumen-dom v0.5.0 (D:\\Temp\\deepforge-bench-hard-lumen-01-JiBy7O\\crates\\engine\\dom)\n   Compiling lumen-html-parser v0.5.0 (D:\\Temp\\deepforge-bench-hard-lumen-01-JiBy7O\\crates\\engine\\html-parser)\n   Compiling femtovg v0.9.2\n   Compiling lumen-font v0.5.0 (D:\\Temp\\deepforge-bench-hard-lumen-01-JiBy7O\\crates\\engine\\font)\n   Compiling lumen-av1 v0.5.0 (D:\\Temp\\deepforge-bench-hard-lumen-01-JiBy7O\\crates\\engine\\av1)\n   Compiling lumen-image v0.5.0 (D:\\Temp\\deepforge-bench-hard-lumen-01-JiBy7O\\crates\\engine\\image)\n   Compiling lumen-layout v0.5.0 (D:\\Temp\\deepforge-bench-hard-lumen-01-JiBy7O\\crates\\engine\\layout)\n   Compiling lumen-paint v0.5.0 (D:\\Temp\\deepforge-bench-hard-lumen-01-JiBy7O\\crates\\engine\\paint)\n    Finished `test` profile [optimized + debuginfo] target(s) in 9m 40s\n     Running unittests src\\lib.rs (target\\debug\\deps\\lumen_layout-cdd3f738c91c467e.exe)\nerror: test failed, to rerun pass `-p lumen-layout --lib`"
+    },
+    {
+      "id": "repro-manual",
+      "type": "manual",
+      "passed": null,
+      "detail": "WPT css-tables tentative tests; verify in stage review"
+    }
+  ],
+  "postChecks": [
+    {
+      "id": "lumen-crates-tests",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 101\n\nthread 'box_tree::tests::block_flow_trampoline::deep_chain_with_margins_collapses_through_the_trampoline' (11664) panicked at crates\\engine\\layout\\src\\box_tree\\tests\\block_flow_trampoline.rs:226:9:\na 200000-deep margin-collapse chain took 5.0985176s vs 275.3358ms for a quarter of the depth (x18.5; linear is ~x4, quadratic ~x16) — looks like the BUG-1026 O(depth²) margin-collapse walk regressed\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    box_tree::tests::block_flow_trampoline::deep_chain_with_margins_collapses_through_the_trampoline\n\ntest result: FAILED. 6202 passed; 1 failed; 6 ignored; 0 measured; 0 filtered out; finished in 34.98s\n\n\n    Finished `test` profile [optimized + debuginfo] target(s) in 1.42s\n     Running unittests src\\lib.rs (target\\debug\\deps\\lumen_layout-cdd3f738c91c467e.exe)\nerror: test failed, to rerun pass `-p lumen-layout --lib`"
+    },
+    {
+      "id": "repro-manual",
+      "type": "manual",
+      "passed": null,
+      "detail": "WPT css-tables tentative tests; verify in stage review"
+    }
+  ],
+  "sessionId": "bench-hard-lumen-01-mxqhef5s",
+  "workspace": "D:\\Temp\\deepforge-bench-hard-lumen-01-JiBy7O",
+  "wallClockMs": 1697063
+}

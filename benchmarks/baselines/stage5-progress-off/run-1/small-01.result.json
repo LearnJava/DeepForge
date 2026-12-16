@@ -1,0 +1,61 @@
+{
+  "taskId": "small-01",
+  "difficulty": "small",
+  "status": "max_turns_reached",
+  "success": true,
+  "diffPath": "D:\\Temp\\deepforge-bench-small-01-NkUn58\\bench-diff.patch",
+  "metrics": {
+    "taskId": "small-01",
+    "success": true,
+    "tokens": {
+      "in": 55898,
+      "out": 1400,
+      "cached": 49280
+    },
+    "costUsd": null,
+    "requests": 12,
+    "toolCalls": 15,
+    "repeatedActions": 0,
+    "latencyMs": 21217,
+    "regression": false,
+    "filesRead": 5,
+    "filesModified": 1,
+    "testRuns": 3,
+    "stepsToCompletion": 12,
+    "contextCompactions": 0,
+    "reReadRatio": 0,
+    "falseCompletion": false,
+    "noProgressTokenShare": 0.7113686341582603,
+    "falseInterventions": 0,
+    "errors": []
+  },
+  "preChecks": [
+    {
+      "id": "range-tests",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\n  \n      at TestContext.<anonymous> (D:\\Temp\\deepforge-bench-small-01-NkUn58\\tests\\range.test.ts:6:36)\n      at Test.runInAsyncScope (node:internal/test_runner/test:897:14)\n      at Test.run (node:internal/test_runner/test:1447:25)\n      at Test.processPendingSubtests (node:internal/test_runner/test:1019:18)\n      at Test.postRun (node:internal/test_runner/test:1587:19)\n      at Test.run (node:internal/test_runner/test:1512:12)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:1019:7) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: [ 0, 1 ],\n    expected: [ 0, 1, 2 ],\n    operator: 'deepStrictEqual',\n    diff: 'simple'\n  }"
+    },
+    {
+      "id": "inclusive-marker",
+      "type": "file-contains",
+      "passed": false,
+      "detail": "src/range.ts does not contain \"<=\""
+    }
+  ],
+  "postChecks": [
+    {
+      "id": "range-tests",
+      "type": "test-passes",
+      "passed": true
+    },
+    {
+      "id": "inclusive-marker",
+      "type": "file-contains",
+      "passed": true
+    }
+  ],
+  "sessionId": "bench-small-01-mxqihe93",
+  "workspace": "D:\\Temp\\deepforge-bench-small-01-NkUn58",
+  "wallClockMs": 21221
+}

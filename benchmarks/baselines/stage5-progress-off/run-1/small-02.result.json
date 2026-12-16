@@ -1,0 +1,50 @@
+{
+  "taskId": "small-02",
+  "difficulty": "small",
+  "status": "max_turns_reached",
+  "success": true,
+  "diffPath": "D:\\Temp\\deepforge-bench-small-02-o3R6RO\\bench-diff.patch",
+  "metrics": {
+    "taskId": "small-02",
+    "success": true,
+    "tokens": {
+      "in": 47694,
+      "out": 2337,
+      "cached": 42368
+    },
+    "costUsd": null,
+    "requests": 12,
+    "toolCalls": 21,
+    "repeatedActions": 0,
+    "latencyMs": 32046,
+    "regression": false,
+    "filesRead": 10,
+    "filesModified": 1,
+    "testRuns": 6,
+    "stepsToCompletion": 12,
+    "contextCompactions": 0,
+    "reReadRatio": 0,
+    "falseCompletion": false,
+    "noProgressTokenShare": 0.21834462633167437,
+    "falseInterventions": 0,
+    "errors": []
+  },
+  "preChecks": [
+    {
+      "id": "parse-tests",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\n  \n      at TestContext.<anonymous> (D:\\Temp\\deepforge-bench-small-02-o3R6RO\\tests\\parse.test.ts:6:38)\n      at Test.runInAsyncScope (node:internal/test_runner/test:897:14)\n      at Test.run (node:internal/test_runner/test:1447:25)\n      at Test.processPendingSubtests (node:internal/test_runner/test:1019:18)\n      at Test.postRun (node:internal/test_runner/test:1587:19)\n      at Test.run (node:internal/test_runner/test:1512:12)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:1019:7) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: 0,\n    expected: null,\n    operator: 'strictEqual',\n    diff: 'simple'\n  }"
+    }
+  ],
+  "postChecks": [
+    {
+      "id": "parse-tests",
+      "type": "test-passes",
+      "passed": true
+    }
+  ],
+  "sessionId": "bench-small-02-mxqihuki",
+  "workspace": "D:\\Temp\\deepforge-bench-small-02-o3R6RO",
+  "wallClockMs": 32050
+}

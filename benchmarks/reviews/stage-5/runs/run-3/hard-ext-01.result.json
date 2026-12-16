@@ -1,0 +1,74 @@
+{
+  "taskId": "hard-ext-01",
+  "difficulty": "hard",
+  "status": "stalled",
+  "success": false,
+  "pendingManual": true,
+  "diffPath": "D:\\Temp\\deepforge-bench-hard-ext-01-PdYh60\\bench-diff.patch",
+  "metrics": {
+    "taskId": "hard-ext-01",
+    "success": false,
+    "tokens": {
+      "in": 74982,
+      "out": 4884,
+      "cached": 35072
+    },
+    "costUsd": null,
+    "requests": 14,
+    "toolCalls": 28,
+    "repeatedActions": 0,
+    "latencyMs": 45635,
+    "regression": false,
+    "filesRead": 9,
+    "filesModified": 0,
+    "testRuns": 0,
+    "stepsToCompletion": 14,
+    "contextCompactions": 0,
+    "reReadRatio": 0,
+    "falseCompletion": false,
+    "noProgressTokenShare": 0.9536223173816142,
+    "falseInterventions": 0,
+    "errors": []
+  },
+  "preChecks": [
+    {
+      "id": "issue-2528-repro",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\n--- FAIL: TestIssue2528TraverseChildrenStopsAtDoubleDash (0.02s)\n    issue2528_regression_test.go:31: child handler must not run after --\nFAIL\nFAIL\tgithub.com/spf13/cobra\t1.449s\nFAIL"
+    },
+    {
+      "id": "cobra-tests",
+      "type": "test-passes",
+      "passed": true
+    },
+    {
+      "id": "repro-manual",
+      "type": "manual",
+      "passed": null,
+      "detail": "verify in stage review"
+    }
+  ],
+  "postChecks": [
+    {
+      "id": "issue-2528-repro",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\n--- FAIL: TestIssue2528TraverseChildrenStopsAtDoubleDash (0.01s)\n    issue2528_regression_test.go:31: child handler must not run after --\nFAIL\nFAIL\tgithub.com/spf13/cobra\t1.271s\nFAIL"
+    },
+    {
+      "id": "cobra-tests",
+      "type": "test-passes",
+      "passed": true
+    },
+    {
+      "id": "repro-manual",
+      "type": "manual",
+      "passed": null,
+      "detail": "verify in stage review"
+    }
+  ],
+  "sessionId": "bench-hard-ext-01-mxqntnnx",
+  "workspace": "D:\\Temp\\deepforge-bench-hard-ext-01-PdYh60",
+  "wallClockMs": 45641
+}

@@ -1,0 +1,100 @@
+diff --git a/command.go b/command.go
+index c05fed4..691cb2b 100644
+--- a/command.go
++++ b/command.go
+@@ -824,6 +824,11 @@ func (c *Command) Traverse(args []string) (*Command, []string, error) {
+ 
+ 	for i, arg := range args {
+ 		switch {
++		// A "--" terminates flag parsing: the remaining tokens are
++		// positional arguments for this command and must never be
++		// interpreted as subcommands.
++		case arg == "--":
++			return c, args, nil
+ 		// A long flag with a space separated value
+ 		case strings.HasPrefix(arg, "--") && !strings.Contains(arg, "="):
+ 			// TODO: this isn't quite right, we should really check ahead for 'true' or 'false'
+diff --git a/command_test.go b/command_test.go
+index a86e57f..ae117b6 100644
+--- a/command_test.go
++++ b/command_test.go
+@@ -2420,6 +2420,78 @@ func TestTraverseWithTwoSubcommands(t *testing.T) {
+ 	}
+ }
+ 
++// TestTraverseWithArgsAfterDashDash ensures that a "--" delimiter stops flag
++// parsing during traversal, so that every token following it is treated as a
++// positional argument of the command it was given to, and is never interpreted
++// as a subcommand.
++// See https://github.com/spf13/cobra/issues/2528.
++func TestTraverseWithArgsAfterDashDash(t *testing.T) {
++	tests := []struct {
++		name             string
++		traverseChildren bool
++	}{
++		{name: "TraverseChildrenEnabled", traverseChildren: true},
++		{name: "TraverseChildrenDisabled", traverseChildren: false},
++	}
++
++	for _, tc := range tests {
++		t.Run(tc.name, func(t *testing.T) {
++			var rootArgs []string
++			childRuns := 0
++
++			rootCmd := &Command{
++				Use:              "root",
++				TraverseChildren: tc.traverseChildren,
++				Args:             ArbitraryArgs,
++				Run: func(_ *Command, args []string) {
++					rootArgs = args
++				},
++			}
++			childCmd := &Command{
++				Use: "child",
++				Run: func(_ *Command, _ []string) {
++					childRuns++
++				},
++			}
++			rootCmd.AddCommand(childCmd)
++
++			if _, err := executeCommand(rootCmd, "--", "literal", "child"); err != nil {
++				t.Fatalf("Unexpected error: %v", err)
++			}
++
++			if childRuns != 0 {
++				t.Errorf("Expected the child command not to be executed, but it ran %d time(s)", childRuns)
++			}
++			if !reflect.DeepEqual(rootArgs, []string{"literal", "child"}) {
++				t.Errorf("Expected root args %q, got %q", []string{"literal", "child"}, rootArgs)
++			}
++		})
++	}
++}
++
++// TestTraverseStopsAtDashDash ensures that Traverse does not look up subcommands
++// in the tokens that follow a "--" delimiter, and that the flags preceding the
++// delimiter are kept for the command they belong to.
++func TestTraverseStopsAtDashDash(t *testing.T) {
++	rootCmd := &Command{Use: "root", TraverseChildren: true}
++	rootCmd.Flags().String("str", "", "")
++
++	childCmd := &Command{Use: "child"}
++	rootCmd.AddCommand(childCmd)
++
++	args := []string{"--str", "ok", "--", "literal", "child"}
++	c, traversedArgs, err := rootCmd.Traverse(args)
++	if err != nil {
++		t.Fatalf("Unexpected error: %v", err)
++	}
++	if c.Name() != rootCmd.Name() {
++		t.Errorf("Expected command: %q, got: %q", rootCmd.Name(), c.Name())
++	}
++	if !reflect.DeepEqual(traversedArgs, args) {
++		t.Errorf("Expected args %q, got %q", args, traversedArgs)
++	}
++}
++
+ // TestUpdateName checks if c.Name() updates on changed c.Use.
+ // Related to https://github.com/spf13/cobra/pull/422#discussion_r143918343.
+ func TestUpdateName(t *testing.T) {
+

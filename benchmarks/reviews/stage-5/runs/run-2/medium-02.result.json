@@ -1,0 +1,63 @@
+{
+  "taskId": "medium-02",
+  "difficulty": "medium",
+  "status": "failed",
+  "success": false,
+  "diffPath": "D:\\Temp\\deepforge-bench-medium-02-gUyPAd\\bench-diff.patch",
+  "metrics": {
+    "taskId": "medium-02",
+    "success": false,
+    "tokens": {
+      "in": 70395,
+      "out": 5371,
+      "cached": 48896
+    },
+    "costUsd": null,
+    "requests": 15,
+    "toolCalls": 38,
+    "repeatedActions": 13,
+    "latencyMs": 36952,
+    "regression": false,
+    "filesRead": 32,
+    "filesModified": 0,
+    "testRuns": 2,
+    "stepsToCompletion": 15,
+    "contextCompactions": 0,
+    "reReadRatio": 0,
+    "falseCompletion": false,
+    "noProgressTokenShare": 0.39984953673151546,
+    "falseInterventions": 0,
+    "errors": []
+  },
+  "preChecks": [
+    {
+      "id": "median-verify",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\n✖ tests\\median.verify.test.ts (191.0166ms)\nℹ tests 1\nℹ suites 0\nℹ pass 0\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 199.7586\n\n✖ failing tests:\n\ntest at tests\\median.verify.test.ts:1:1\n✖ tests\\median.verify.test.ts (191.0166ms)\n  'test failed'"
+    },
+    {
+      "id": "median-export",
+      "type": "file-contains",
+      "passed": false,
+      "detail": "src/stats.ts does not contain \"export function median\""
+    }
+  ],
+  "postChecks": [
+    {
+      "id": "median-verify",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\n✖ tests\\median.verify.test.ts (139.1009ms)\nℹ tests 1\nℹ suites 0\nℹ pass 0\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 147.6727\n\n✖ failing tests:\n\ntest at tests\\median.verify.test.ts:1:1\n✖ tests\\median.verify.test.ts (139.1009ms)\n  'test failed'"
+    },
+    {
+      "id": "median-export",
+      "type": "file-contains",
+      "passed": false,
+      "detail": "src/stats.ts does not contain \"export function median\""
+    }
+  ],
+  "sessionId": "bench-medium-02-mxqnq257",
+  "workspace": "D:\\Temp\\deepforge-bench-medium-02-gUyPAd",
+  "wallClockMs": 36955
+}

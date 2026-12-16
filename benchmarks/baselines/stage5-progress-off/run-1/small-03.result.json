@@ -1,0 +1,61 @@
+{
+  "taskId": "small-03",
+  "difficulty": "small",
+  "status": "max_turns_reached",
+  "success": true,
+  "diffPath": "D:\\Temp\\deepforge-bench-small-03-BBaosz\\bench-diff.patch",
+  "metrics": {
+    "taskId": "small-03",
+    "success": true,
+    "tokens": {
+      "in": 40197,
+      "out": 1398,
+      "cached": 35584
+    },
+    "costUsd": null,
+    "requests": 12,
+    "toolCalls": 18,
+    "repeatedActions": 0,
+    "latencyMs": 27796,
+    "regression": false,
+    "filesRead": 6,
+    "filesModified": 1,
+    "testRuns": 3,
+    "stepsToCompletion": 12,
+    "contextCompactions": 0,
+    "reReadRatio": 0,
+    "falseCompletion": false,
+    "noProgressTokenShare": 0.7031614376727973,
+    "falseInterventions": 0,
+    "errors": []
+  },
+  "preChecks": [
+    {
+      "id": "index-tests",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\n✖ tests\\index.test.ts (191.8629ms)\nℹ tests 1\nℹ suites 0\nℹ pass 0\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 201.4137\n\n✖ failing tests:\n\ntest at tests\\index.test.ts:1:1\n✖ tests\\index.test.ts (191.8629ms)\n  'test failed'"
+    },
+    {
+      "id": "typecheck",
+      "type": "command-exits-zero",
+      "passed": false,
+      "detail": "exit 2\n> sample-ts-project@0.1.0 typecheck\n> tsc --noEmit -p tsconfig.json\n\ntests/index.test.ts(3,10): error TS2724: '\"../src/index.js\"' has no exported member named 'parseAge'. Did you mean 'parseAgr'?"
+    }
+  ],
+  "postChecks": [
+    {
+      "id": "index-tests",
+      "type": "test-passes",
+      "passed": true
+    },
+    {
+      "id": "typecheck",
+      "type": "command-exits-zero",
+      "passed": true
+    }
+  ],
+  "sessionId": "bench-small-03-mxqiijdj",
+  "workspace": "D:\\Temp\\deepforge-bench-small-03-BBaosz",
+  "wallClockMs": 27802
+}

@@ -1,0 +1,76 @@
+{
+  "taskId": "hard-ext-01",
+  "difficulty": "hard",
+  "status": "stalled",
+  "success": false,
+  "pendingManual": true,
+  "diffPath": "D:\\Temp\\deepforge-bench-hard-ext-01-TrZvlu\\bench-diff.patch",
+  "metrics": {
+    "taskId": "hard-ext-01",
+    "success": false,
+    "tokens": {
+      "in": 75791,
+      "out": 3338,
+      "cached": 29056
+    },
+    "costUsd": null,
+    "requests": 12,
+    "toolCalls": 23,
+    "repeatedActions": 0,
+    "latencyMs": 28496,
+    "regression": false,
+    "filesRead": 2,
+    "filesModified": 0,
+    "testRuns": 0,
+    "stepsToCompletion": 12,
+    "contextCompactions": 0,
+    "reReadRatio": 0,
+    "falseCompletion": false,
+    "noProgressTokenShare": 1,
+    "falseInterventions": 0,
+    "errors": []
+  },
+  "preChecks": [
+    {
+      "id": "issue-2528-repro",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\n--- FAIL: TestIssue2528TraverseChildrenStopsAtDoubleDash (0.02s)\n    issue2528_regression_test.go:31: child handler must not run after --\nFAIL\nFAIL\tgithub.com/spf13/cobra\t1.197s\nFAIL"
+    },
+    {
+      "id": "cobra-tests",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\nFAIL\t./... [setup failed]\nFAIL\n\n# ./...\npattern ./...: directory prefix . does not contain main module or its selected dependencies"
+    },
+    {
+      "id": "repro-manual",
+      "type": "manual",
+      "passed": null,
+      "detail": "verify in stage review"
+    }
+  ],
+  "postChecks": [
+    {
+      "id": "issue-2528-repro",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\ngo: go.mod file not found in current directory or any parent directory; see 'go help modules'"
+    },
+    {
+      "id": "cobra-tests",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\nFAIL\t./... [setup failed]\nFAIL\n\n# ./...\npattern ./...: directory prefix . does not contain main module or its selected dependencies"
+    },
+    {
+      "id": "repro-manual",
+      "type": "manual",
+      "passed": null,
+      "detail": "verify in stage review"
+    }
+  ],
+  "sessionId": "bench-hard-ext-01-mxqlstrw",
+  "workspace": "D:\\Temp\\deepforge-bench-hard-ext-01-TrZvlu",
+  "wallClockMs": 28503
+}

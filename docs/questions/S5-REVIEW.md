@@ -82,6 +82,17 @@ Resolution: `docs/DECISIONS.md` ADR-013 (до live-прогонов) фикси�
 Выделен дополнительный бюджет: N=2 свежих baseline-прогона с `--progress off`
 (≈6–7M токенов) + N=3 candidate-прогона (≈10M токенов).
 
+### Итог L3 (2026-12-17)
+
+`npm run acceptance -- --stage 5` → verdict **FAIL** (отчёт
+`benchmarks/reviews/stage-5/REPORT.md`): probes и wiring зелёные; targets
+FAIL (`repeatedActionsHardReduction = -1.1905`, `noProgressTokenShareDelta =
++0.0093`), guards FAIL (`successRate 0.5556` vs `0.7778`,
+`falseInterventions = 16` vs `<= 2`), veto FAIL (`hard-ext-01`,
+`medium-02`). Фактический расход: baseline 5.83M (включая ≈1.81M на две
+прерванные ENOSPC-попытки run-2), candidate 3.02M; всего ≈8.85M токенов.
+Stage 5 не принят по L3; пороги post-hoc не менялись.
+
 Даже при одобренном варианте B текущие `benchmarks/gates.json` и движок
 `src/benchmark/acceptance.ts` не позволяют честно получить Stage 5 verdict:
 
