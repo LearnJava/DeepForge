@@ -610,7 +610,7 @@ export class Agent {
     if (toolResult.ok) {
       for (const written of writtenPaths(call.name, args, context.workspace)) this.fileCache.invalidate(written);
     }
-    await this.autoFillTaskState(call.name, args, toolResult, taskStateUpdater, context.workspace);
+    await this.autoFillTaskState(call.name, args, toolResult, taskStateUpdater, context.workspace, trace);
     content = toolResult.ok
       ? toolResult.output
       : `ERROR: ${toolResult.error ?? toolResult.output}`;
@@ -766,7 +766,8 @@ export class Agent {
     args: unknown,
     result: ToolResult,
     updater: TaskStateUpdater,
-    workspace: string
+    workspace: string,
+    trace?: TraceWriter
   ): Promise<void> {
     try {
       if (toolName === "read_file") {
@@ -800,8 +801,20 @@ export class Agent {
         const input = args as { command: string };
         if (!isTestCommand(input.command)) return;
         const output = (result.output || result.error || "").trim();
-        const testResult = result.ok ? "pass" : /^TIMEOUT\b/.test(output) ? "error" : "fail";
+        const timedOut = /^TIMEOUT\b/.test(output);
+        const testResult = result.ok ? "pass" : timedOut ? "error" : "fail";
         await updater.addTestResult(input.command, testResult, output.slice(0, 200));
+        const recorded = updater.getState().testResults;
+        const evidenceId = recorded[recorded.length - 1]?.evidenceId;
+        const exitMatch = /^exit=(-?\d+)/m.exec(output);
+        await trace?.append("test.run", {
+          command: input.command,
+          exitCode: exitMatch ? Number(exitMatch[1]) : null,
+          timedOut,
+          passed: testResult === "pass",
+          source: "run_command",
+          ...(evidenceId ? { evidenceId } : {})
+        });
       }
     } catch {
       // Task-state auto-fill is bookkeeping and must never break tool dispatch.

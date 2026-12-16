@@ -5,6 +5,7 @@ import { z } from "zod";
 import { DEFAULT_POLICIES, type PermissionConfig } from "./runtime/permissions.js";
 import { DEFAULT_LAYER_BUDGETS } from "./context/budgeter.js";
 import type { ContextLayer, LayerBudgets } from "./context/types.js";
+import { DEFAULT_TEST_TIMEOUT_MS } from "./quality/test-runner.js";
 import type { Budget, PermissionCategory, PermissionPolicy } from "./types.js";
 
 const policySchema = z.enum(["deny", "ask", "allow", "session"]);
@@ -36,6 +37,7 @@ const schema = z.object({
   DEEPFORGE_CONTEXT_MAX_TOKENS: z.coerce.number().int().positive().default(32_000),
   DEEPFORGE_CONTEXT_LAYER_BUDGETS: z.string().default(JSON.stringify(DEFAULT_LAYER_BUDGETS)),
   DEEPFORGE_CONTEXT_COMPACTION_THRESHOLD: z.coerce.number().gt(0).lte(1).default(0.8),
+  DEEPFORGE_QUALITY_TEST_TIMEOUT_MS: z.coerce.number().int().positive().default(DEFAULT_TEST_TIMEOUT_MS),
   DEEPFORGE_PERMISSION_READ: policySchema.default("allow"),
   DEEPFORGE_PERMISSION_WRITE: policySchema.default("ask"),
   DEEPFORGE_PERMISSION_EXECUTE: policySchema.default("ask"),
@@ -73,6 +75,9 @@ export interface AppConfig {
     maxTokens: number;
     layerBudgets: LayerBudgets;
     compactionThreshold: number;
+  };
+  quality: {
+    testTimeoutMs: number;
   };
 }
 
@@ -176,6 +181,9 @@ export function loadConfig(cwd = process.cwd()): AppConfig {
       maxTokens: env.DEEPFORGE_CONTEXT_MAX_TOKENS,
       layerBudgets: parseLayerBudgets(env.DEEPFORGE_CONTEXT_LAYER_BUDGETS),
       compactionThreshold: env.DEEPFORGE_CONTEXT_COMPACTION_THRESHOLD
+    },
+    quality: {
+      testTimeoutMs: env.DEEPFORGE_QUALITY_TEST_TIMEOUT_MS
     }
   };
 }

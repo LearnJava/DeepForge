@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 183 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 189 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -309,7 +309,24 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 183 tot
   discovery ничего не запускает.
 - Не защищено: сложные монорепозитории (workspace glob с `exclude`,
   pnpm/yarn workspaces), наследование Cargo `workspace = true`, реальный
-  запуск команд (это 4.3).
+  запуск команд (покрыт `tests/test-runner.test.ts`).
+
+## tests/test-runner.test.ts (6 tests)
+- Тестируемые src-модули: `src/quality/test-runner.ts` (`runTests`,
+  `runBaselineTests`), `src/config.ts` (`quality.testTimeoutMs`),
+  `src/runtime/agent.ts` (trace `test.run` при `run_command`-тестах).
+- Защищённое поведение: запуск только через `PermissionGate` (deny не
+  исполняет команду, ask спрашивает `askUser` и при отказе не исполняет,
+  allow исполняет); захват exitCode/stdout/stderr/duration, запись
+  `testResults` + Evidence `test` и trace `test.run`; timeout убивает процесс
+  и помечает `timedOut`; baseline в отдельном `git worktree` от `HEAD`
+  (видит pre-change состояние при незакоммиченных правках), Evidence
+  `baseline:<command>`, worktree удаляется после прогона; `Agent.run()` с
+  `run_command` тестовой командой эмитит `test.run` (exitCode/passed/evidenceId);
+  env/дефолт `DEEPFORGE_QUALITY_TEST_TIMEOUT_MS` (120000).
+- Не защищено: live-бенчмарк; автоматический вызов runner'а в
+  `Agent.run()`/completion gate (4.5); отмена по `AbortSignal` отдельным
+  тестом; захват вывода сверх 2MB (обрезается).
 
 ## tests/runtime/hardening.test.ts — см. выше.
 

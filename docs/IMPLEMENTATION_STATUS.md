@@ -2,14 +2,14 @@
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
 **phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M, см. `benchmarks/reviews/stage-3/REPORT.md` и `docs/questions/S3-REVIEW.md`).
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **183 automated tests pass.**
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **189 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **183/183 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **189/189 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -36,6 +36,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 | `src/context/resume.ts` | ✅ | Resume/Recovery (3.9): TaskState+Evidence → ContextPack first user message, plan mismatch detection, unconfirmed side-effect injection, ruled-out file read guard |
 | `src/quality/diff-inspector.ts` | ✅ | Diff Inspector (4.1): unstaged+staged git diff, hunk parsing, in/out-of-scope сверка с changedFiles/планом, suspicious (500+ строк, forbidden paths), Evidence `diff` |
 | `src/quality/test-discovery.ts` | ✅ | Test Discovery (4.2): cargo workspace `-p`, npm test (node:test/vitest/jest), pytest, go test; команды + тестовые файлы, связь с changedFiles; не запускает |
+| `src/quality/test-runner.ts` | ✅ | Test Runner (4.3): запуск через PermissionGate (allow/ask/deny/session), timeout `DEEPFORGE_QUALITY_TEST_TIMEOUT_MS` (120000), capture stdout/stderr/exitCode/duration, TaskState testResults + Evidence, trace `test.run`; baseline в git worktree HEAD с cleanup; `run_command`-тесты в `Agent.run()` эмитят `test.run` |
 | `src/tools/index.ts` + tools/* | ✅ | 9 tools incl. `update_task_state`, schema validation, path/symlink protection |
 | `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
 | `src/usage/*` | ✅ | usage normalization, price schedules, cost ledger |
@@ -44,13 +45,13 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Tests
 
-✅ **183 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **189 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget (7) + budget fail-closed (9:
 `tests/budget.test.ts`) + trace (6: `tests/trace.test.ts`) + task-state
 (10: `tests/task-state.test.ts`) + scanner (6: `tests/scanner.test.ts`) +
 repo-map (3: `tests/repo-map.test.ts`) + context-builder (8:
 `tests/context-builder.test.ts`) + file-cache (3: `tests/file-cache.test.ts`) +
-compaction (17: `tests/compaction.test.ts`) + resume (6: `tests/resume.test.ts`) + diff-inspector (4: `tests/diff-inspector.test.ts`) + test-discovery (5: `tests/test-discovery.test.ts`) + 6 real-process
+compaction (17: `tests/compaction.test.ts`) + resume (6: `tests/resume.test.ts`) + diff-inspector (4: `tests/diff-inspector.test.ts`) + test-discovery (5: `tests/test-discovery.test.ts`) + test-runner (6: `tests/test-runner.test.ts`) + 6 real-process
 integration tests
 (`tests/process/process.test.ts`) + 33 benchmark harness tests
 (`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
@@ -76,7 +77,7 @@ probes; report written to temp dir).
 | `src/context/compaction.ts` (Stage 3.8) | ✅ done: structured compaction, anchor validation fail-closed, `context.compacted` with `dropped[]` |
 | `src/context/resume.ts` (Stage 3.9) | ✅ done: TaskState+Evidence resume ContextPack, `resume.mismatch`, write-ahead `tool.intent`, unconfirmed side effects, ruled-out guard |
 | Compaction test matrix (Stage 3.10) | ✅ done: 10 synthetic anchor sessions, reconciliation, forced hook (`benchmarks/compaction-recall/`) |
-| `src/quality` (Stage 4) | 🟡 4.1 done (diff-inspector); 4.2 done (test-discovery); 4.3–4.6 not started |
+| `src/quality` (Stage 4) | 🟡 4.1 done (diff-inspector); 4.2 done (test-discovery); 4.3 done (test-runner); 4.4–4.6 not started |
 | `src/progress` (Stage 5) | ❌ not started |
 | `src/intelligence`, LSP (Stage 6) | ❌ not started |
 | `src/memory`, project cache (Stage 7) | ❌ not started |
@@ -556,6 +557,48 @@ probes; report written to temp dir).
 
 #### Следующий шаг
 - 4.3 Test Runner (`feat/stage4-test-runner`).
+
+### 4.3 Test Runner — done (2026-12-16)
+
+#### Что сделано
+- `src/quality/test-runner.ts`: `runTests(workspace, options)` — discovery (или
+  переданные `commands`) и последовательный запуск команд через существующий
+  `PermissionGate` (тот же контракт, что `run_command`: `execute`→`classifyCommand`,
+  `deny`→без запуска, `ask`→`askUser`/`session`-grant, без обработчика — fail-closed).
+- Захват `stdout`, `stderr`, `exitCode`, `durationMs`, `timedOut`; timeout по
+  `options.timeoutMs` / `DEEPFORGE_QUALITY_TEST_TIMEOUT_MS` (дефолт 120000);
+  timeout убивает дерево процессов (`taskkill /T /F` на Windows, SIGKILL иначе).
+- Результат пишется в `TaskState.testResults` (+ Evidence `test`) через
+  `TaskStateUpdater`, если передан `updater`; trace-событие `test.run` эмитится
+  через `trace` (payload: command, exitCode, durationMs, timedOut, passed,
+  denied, baseline, evidenceId).
+- `runBaselineTests(workspace, options)` создаёт `git worktree add <tmp> HEAD`
+  (pre-change при незакоммиченных правках), запускает те же команды в worktree,
+  пишет baseline Evidence (`ref: baseline:<command>`, без добавления в
+  `testResults`) и всегда удаляет worktree (`git worktree remove --force`,
+  fallback `rm -rf` + `git worktree prune`).
+- `src/config.ts`: `quality.testTimeoutMs` из `DEEPFORGE_QUALITY_TEST_TIMEOUT_MS`.
+- `src/runtime/agent.ts`: `run_command` с тестовой командой в `Agent.run()`
+  по-прежнему автозаполняет `testResults`/Evidence и теперь эмитит `test.run`.
+
+#### Тестирование
+- `npm test` → 189/189 pass (новые `tests/test-runner.test.ts`: 6 тестов —
+  `runs suite via permission gate`, `captures exit code and output`,
+  `respects timeout`, `baseline run in worktree`,
+  `Agent run_command test emits test.run`, `reads timeout from config env`).
+- `npm run typecheck` → зелёный; `npm run build` → зелёный.
+
+#### Live-прогон
+- Не выполнялся: не требуется для unit-приёмки 4.3; live-бенчмарк не
+  запускался, токены не расходовались.
+
+#### Открытые вопросы / блокеры
+- Нет. `runTests`/`runBaselineTests` пока вызываются напрямую; автоматический
+  запуск релевантных тестов на завершении и классификация `pre_existing` —
+  в 4.4–4.5. `test.run` уже достижим из `Agent.run()` через `run_command`.
+
+#### Следующий шаг
+- 4.4 Failure Classifier (`feat/stage4-classifier`).
 
 ## Known issues
 
