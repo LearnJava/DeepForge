@@ -1,7 +1,7 @@
 # DeepForge — Implementation Status
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
-**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M, см. `benchmarks/reviews/stage-3/REPORT.md` и `docs/questions/S3-REVIEW.md`).
+**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED; Stage 4: 4.1–4.6 done; S4-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M, см. `benchmarks/reviews/stage-3/REPORT.md`, `benchmarks/reviews/stage-4/REPORT.md`, `docs/questions/S3-REVIEW.md`, `docs/questions/S4-REVIEW.md`).
 Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **213 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
@@ -80,13 +80,13 @@ probes; report written to temp dir).
 | `src/context/compaction.ts` (Stage 3.8) | ✅ done: structured compaction, anchor validation fail-closed, `context.compacted` with `dropped[]` |
 | `src/context/resume.ts` (Stage 3.9) | ✅ done: TaskState+Evidence resume ContextPack, `resume.mismatch`, write-ahead `tool.intent`, unconfirmed side effects, ruled-out guard |
 | Compaction test matrix (Stage 3.10) | ✅ done: 10 synthetic anchor sessions, reconciliation, forced hook (`benchmarks/compaction-recall/`) |
-| `src/quality` (Stage 4) | 🟡 4.1 done (diff-inspector); 4.2 done (test-discovery); 4.3 done (test-runner); 4.4 done (failure-classifier); 4.5 done (completion-verifier); 4.6 done (policy); S4-REVIEW not started |
+| `src/quality` (Stage 4) | 🟡 4.1 done (diff-inspector); 4.2 done (test-discovery); 4.3 done (test-runner); 4.4 done (failure-classifier); 4.5 done (completion-verifier); 4.6 done (policy); S4-REVIEW BLOCKED (без live L3, бюджет 9.7M/10M) |
 | `src/progress` (Stage 5) | ❌ not started |
 | `src/intelligence`, LSP (Stage 6) | ❌ not started |
 | `src/memory`, project cache (Stage 7) | ❌ not started |
 | Benchmark harness (phase 0.3) | ✅ harness done |
 | Benchmark baseline (phase 0.4) | 🟡 partial-final (2026-12-16): 18 прогонов (9×2) и `REPORT.md` есть, цифры сверены с `report.json`; blocked/не снято — `run-2/*.bench-events.jsonl` не сохранены (known issue #13), повтор запрещён бюджетом ≈9.7M/10M (см. `REPORT.md`, `docs/questions/0.4.md` Addendum 5–6) |
-| Benchmark acceptance run engine (phase 0.5, `scripts/acceptance.ts`) | ✅ engine implemented (`src/benchmark/acceptance.ts` + CLI; `npm run acceptance -- --stage N`); live Stage Review not run — S3-REVIEW BLOCKED по бюджету (≈9.7M/10M, остаток ≈0.3M), candidate runs/traces отсутствуют (см. `benchmarks/reviews/stage-3/REPORT.md`) |
+| Benchmark acceptance run engine (phase 0.5, `scripts/acceptance.ts`) | ✅ engine implemented (`src/benchmark/acceptance.ts` + CLI; `npm run acceptance -- --stage N`); live Stage Review not run — S3-REVIEW и S4-REVIEW BLOCKED по бюджету (≈9.7M/10M, остаток ≈0.3M), candidate runs/traces отсутствуют (см. `benchmarks/reviews/stage-3/REPORT.md`, `benchmarks/reviews/stage-4/REPORT.md`) |
 
 ## Stage 3 progress
 
@@ -721,6 +721,32 @@ probes; report written to temp dir).
 
 #### Следующий шаг
 - S4-REVIEW Stage 4 Review (гейты) (`docs/stage4-review`).
+
+### S4-REVIEW Stage 4 Review — BLOCKED (2026-12-16)
+
+#### Что сделано
+- Владелец выбрал вариант A: зафиксировать пункт как BLOCKED без live-прогонов
+  сверх предохранителя 10M токенов.
+- Создан отчёт-заглушка `benchmarks/reviews/stage-4/REPORT.md` с фактическими
+  причинами блокера (без выдуманных метрик/verdict); эскалация и resolution —
+  в `docs/questions/S4-REVIEW.md`.
+- Указатель `STAGE4-TASKS.md:90` удалён из `STATUS-P1.md`.
+
+#### Тестирование
+- `npm test` → 213/213 pass (изменения только документационные);
+  `npm run typecheck` и `npm run build` — см. гейт ветки.
+
+#### Live-прогон
+- Не выполнялся: остаток бюджета ≈0.3M из 10M; N=3 candidate-прогона 9 задач
+  требуют ≈10M+ токенов. Stage 4 не принят по L3.
+
+#### Открытые вопросы / блокеры
+- Блокер: дополнительный live-бюджет (~10M+ токенов) на N=3 candidate-прогона
+  и сохранение trace-артефактов раннером (known issue #13); отдельное
+  решение/пункт — формальный `probes.json` и CI-probe `falseCompletion=0`.
+
+#### Следующий шаг
+- 5.1 Progress Tracker (`feat/stage5-tracker`).
 
 ## Known issues
 
