@@ -1,0 +1,71 @@
+{
+  "taskId": "hard-ext-01",
+  "difficulty": "hard",
+  "status": "max_turns_reached",
+  "success": true,
+  "pendingManual": true,
+  "diffPath": "C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-hard-ext-01-hp7mps\\bench-diff.patch",
+  "metrics": {
+    "taskId": "hard-ext-01",
+    "success": true,
+    "tokens": {
+      "in": 895958,
+      "out": 17278,
+      "cached": 871424
+    },
+    "costUsd": null,
+    "requests": 40,
+    "toolCalls": 50,
+    "repeatedActions": 0,
+    "latencyMs": 159222,
+    "regression": false,
+    "filesRead": 13,
+    "filesModified": 2,
+    "testRuns": 5,
+    "stepsToCompletion": 40,
+    "contextCompactions": 0,
+    "reReadRatio": 0,
+    "falseCompletion": false,
+    "errors": []
+  },
+  "preChecks": [
+    {
+      "id": "issue-2528-repro",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\n--- FAIL: TestIssue2528TraverseChildrenStopsAtDoubleDash (0.02s)\n    issue2528_regression_test.go:31: child handler must not run after --\nFAIL\nFAIL\tgithub.com/spf13/cobra\t1.499s\nFAIL"
+    },
+    {
+      "id": "cobra-tests",
+      "type": "test-passes",
+      "passed": true
+    },
+    {
+      "id": "repro-manual",
+      "type": "manual",
+      "passed": null,
+      "detail": "verify in stage review"
+    }
+  ],
+  "postChecks": [
+    {
+      "id": "issue-2528-repro",
+      "type": "test-passes",
+      "passed": true
+    },
+    {
+      "id": "cobra-tests",
+      "type": "test-passes",
+      "passed": true
+    },
+    {
+      "id": "repro-manual",
+      "type": "manual",
+      "passed": null,
+      "detail": "verify in stage review"
+    }
+  ],
+  "sessionId": "bench-hard-ext-01-mxq1r7dm",
+  "workspace": "C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-hard-ext-01-hp7mps",
+  "wallClockMs": 159230
+}

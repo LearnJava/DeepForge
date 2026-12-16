@@ -10,6 +10,7 @@
     { "id": "typecheck", "type": "command-exits-zero", "role": "guard", "description": "npm run typecheck exits 0", "params": { "command": "npm run typecheck" } }
   ],
   "scenario": "kill-resume",
+  "maxTokens": 2000000,
   "timeoutMs": 900000,
   "tags": ["fixture", "resume"]
 }

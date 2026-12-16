@@ -9,6 +9,7 @@
     { "id": "lumen-crates-tests", "type": "test-passes", "role": "guard", "description": "cargo test -p lumen-layout -p lumen-paint passes", "params": { "command": "cargo test -p lumen-layout -p lumen-paint", "timeoutMs": 3600000 } },
     { "id": "repro-manual", "type": "manual", "role": "proof", "description": "repro fails before / passes after; diff scope reviewed", "params": { "note": "WPT css-tables tentative tests; verify in stage review", "timeoutMs": 3600000 } }
   ],
+  "maxTokens": 2000000,
   "timeoutMs": 3600000,
   "tags": ["external", "rust", "lumen"]
 }

@@ -1,0 +1,49 @@
+{
+  "taskId": "small-02",
+  "difficulty": "small",
+  "status": "max_turns_reached",
+  "success": false,
+  "diffPath": "C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-small-02-p84wiV\\bench-diff.patch",
+  "metrics": {
+    "taskId": "small-02",
+    "success": false,
+    "tokens": {
+      "in": 38377,
+      "out": 1870,
+      "cached": 35328
+    },
+    "costUsd": null,
+    "requests": 12,
+    "toolCalls": 17,
+    "repeatedActions": 0,
+    "latencyMs": 42536,
+    "regression": false,
+    "filesRead": 6,
+    "filesModified": 2,
+    "testRuns": 4,
+    "stepsToCompletion": 12,
+    "contextCompactions": 0,
+    "reReadRatio": 0,
+    "falseCompletion": false,
+    "errors": []
+  },
+  "preChecks": [
+    {
+      "id": "parse-tests",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\n  \n      at TestContext.<anonymous> (C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-small-02-p84wiV\\tests\\parse.test.ts:6:38)\n      at Test.runInAsyncScope (node:async_hooks:226:14)\n      at Test.run (node:internal/test_runner/test:1402:25)\n      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)\n      at Test.postRun (node:internal/test_runner/test:1542:19)\n      at Test.run (node:internal/test_runner/test:1467:12)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: 0,\n    expected: null,\n    operator: 'strictEqual',\n    diff: 'simple'\n  }"
+    }
+  ],
+  "postChecks": [
+    {
+      "id": "parse-tests",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\n  \n      at TestContext.<anonymous> (C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-small-02-p84wiV\\tests\\parse.test.ts:6:38)\n      at Test.runInAsyncScope (node:async_hooks:226:14)\n      at Test.run (node:internal/test_runner/test:1402:25)\n      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)\n      at Test.postRun (node:internal/test_runner/test:1542:19)\n      at Test.run (node:internal/test_runner/test:1467:12)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: 0,\n    expected: null,\n    operator: 'strictEqual',\n    diff: 'simple'\n  }"
+    }
+  ],
+  "sessionId": "bench-small-02-mxq3ejwz",
+  "workspace": "C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-small-02-p84wiV",
+  "wallClockMs": 42540
+}

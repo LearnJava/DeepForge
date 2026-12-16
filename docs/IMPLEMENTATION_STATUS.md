@@ -1,15 +1,15 @@
 # DeepForge — Implementation Status
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
-**phase 0.3 (benchmark harness) реализован** на ветке `feat/bench-harness`.
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **91 automated tests pass.**
+**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`).
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **100 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **91/91 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **100/100 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -33,13 +33,15 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Tests
 
-✅ **91 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **100 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget + 6 real-process integration tests
-(`tests/process/process.test.ts`) + 24 benchmark harness tests
+(`tests/process/process.test.ts`) + 33 benchmark harness tests
 (`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
 calibration/isolation/probe/reReadRatio (9) + clone-URL resolve (7) +
 harness correctness — cwd, activity invariant, vacuous/guard/manual-gated,
-injection lifecycle, patch ordering (8).
+injection lifecycle, patch ordering (8) + 0.3.2 fidelity — flat/nested
+tool_calls, golden counts, timeout marker, params timeout, workspace-prep
+isolation, kill boundary (9).
 
 ## Stage 3–7 (not started)
 
@@ -50,7 +52,8 @@ injection lifecycle, patch ordering (8).
 | `src/progress` (Stage 5) | ❌ not started |
 | `src/intelligence`, LSP (Stage 6) | ❌ not started |
 | `src/memory`, project cache (Stage 7) | ❌ not started |
-| Benchmark harness (phase 0.3) | ✅ harness done — live baseline runs are phase 0.4 |
+| Benchmark harness (phase 0.3) | ✅ harness done |
+| Benchmark baseline (phase 0.4) | 🟡 partial: 18 прогонов (9×2) и `REPORT.md` есть; blocked — `run-2/*.bench-events.jsonl` не сохранены (см. `REPORT.md`, `docs/questions/0.4.md` Addendum 5) |
 | Benchmark acceptance run (phase 0.5, `scripts/acceptance.ts`) | ❌ not started |
 
 ## Known issues

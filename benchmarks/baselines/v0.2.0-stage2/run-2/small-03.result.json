@@ -1,0 +1,59 @@
+{
+  "taskId": "small-03",
+  "difficulty": "small",
+  "status": "completed",
+  "success": true,
+  "diffPath": "C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-small-03-ss5OLu\\bench-diff.patch",
+  "metrics": {
+    "taskId": "small-03",
+    "success": true,
+    "tokens": {
+      "in": 38731,
+      "out": 2009,
+      "cached": 32640
+    },
+    "costUsd": null,
+    "requests": 11,
+    "toolCalls": 15,
+    "repeatedActions": 0,
+    "latencyMs": 43794,
+    "regression": false,
+    "filesRead": 5,
+    "filesModified": 1,
+    "testRuns": 3,
+    "stepsToCompletion": 11,
+    "contextCompactions": 0,
+    "reReadRatio": 0,
+    "falseCompletion": false,
+    "errors": []
+  },
+  "preChecks": [
+    {
+      "id": "index-tests",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\n✖ tests\\index.test.ts (361.2043ms)\nℹ tests 1\nℹ suites 0\nℹ pass 0\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 377.425\n\n✖ failing tests:\n\ntest at tests\\index.test.ts:1:1\n✖ tests\\index.test.ts (361.2043ms)\n  'test failed'"
+    },
+    {
+      "id": "typecheck",
+      "type": "command-exits-zero",
+      "passed": false,
+      "detail": "exit 2\n> sample-ts-project@0.1.0 typecheck\n> tsc --noEmit -p tsconfig.json\n\ntests/index.test.ts(3,10): error TS2724: '\"../src/index.js\"' has no exported member named 'parseAge'. Did you mean 'parseAgr'?"
+    }
+  ],
+  "postChecks": [
+    {
+      "id": "index-tests",
+      "type": "test-passes",
+      "passed": true
+    },
+    {
+      "id": "typecheck",
+      "type": "command-exits-zero",
+      "passed": true
+    }
+  ],
+  "sessionId": "bench-small-03-mxq9bjzo",
+  "workspace": "C:\\Users\\KONSTA~1\\AppData\\Local\\Temp\\deepforge-bench-small-03-ss5OLu",
+  "wallClockMs": 43797
+}

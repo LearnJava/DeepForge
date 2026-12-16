@@ -9,6 +9,7 @@
     { "id": "range-tests", "type": "test-passes", "role": "proof", "description": "tests/range.test.ts passes", "params": { "command": "npx tsx --test tests/range.test.ts" } },
     { "id": "inclusive-marker", "type": "file-contains", "role": "proof", "description": "range.ts uses <= end", "params": { "path": "src/range.ts", "contains": "<=" } }
   ],
+  "maxTokens": 200000,
   "timeoutMs": 300000,
   "tags": ["fixture", "bugfix"]
 }
