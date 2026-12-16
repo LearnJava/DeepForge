@@ -27,6 +27,7 @@ Tokens/Cost ↓ → Success Rate parity, recall-якоря 10/10.
 falseCompletion=0 → completion rate Small/Medium не обрушился, max_turns_reached не вырос взрывно.
 Tool Calls ↓ → Success Rate Hard не ↓.
 Regression Rate ↓ → test.run обязателен на задачах с тест-критериями.
+Задача обязана быть невакуумной: ≥1 proof-check падает до прогона. Успех без активности агента невозможен. Guard-проверки не доказывают решение.
 Накладные расходы: S3 ≤ +10% токенов Small, S4 ≤ +25% ходов; S7 отыгрывает (v0.3.0 cost ≤ baseline при success ≥ baseline).
 
 ## 5. Накопительность probe

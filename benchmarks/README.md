@@ -27,6 +27,27 @@ Default mode spawns real `deepforge run` processes via `spawnDeepforge()`
 (subprocess mode). `--inprocess` injects a provider directly into `Agent.run()`
 — used by unit tests, never for live baselines.
 
+## Check roles and task validity (0.3.1)
+
+Every acceptance check has `role`: `"proof"` (default) gates `success`;
+`"guard"` only feeds `regression` (pre-pass → post-fail). Manual checks are
+flagged via `pendingManual` and never count toward automated success.
+
+- **Non-vacuous invariant**: with ≥1 automated proof, at least one must FAIL
+  pre-run — otherwise the run is `invalid_task` and the agent never starts.
+- **manual-gated**: when ALL proof checks are manual, auto-`success` is
+  impossible (`pendingManual: true`). `hard-lumen-01` is manual-gated: the
+  BUG-1725 fix is verified by the WPT pixel probe
+  (`css/css-tables/tentative/collapsed-borders-painting-order-001.html`,
+  `tentative/border-collapse-spanning-cells-001.html`), and the verdict is
+  rendered by a human in stage review — `cargo test -p lumen-layout -p
+  lumen-paint` there is a `guard`, not a proof.
+- **Activity invariant**: no session transcript or zero provider requests →
+  `status: "error"`, `success: false` — checks never prove an absent agent.
+- Verify files (`injectFiles`) are injected for pre-run checks, removed
+  before the agent starts, and re-injected for post-run checks; the agent
+  patch snapshot (`bench-diff.patch`) is taken before post-run injection.
+
 ## Task semantics notes
 
 - `repository: "benchmarks/fixtures/sample-ts-project"` + `startingCommit:

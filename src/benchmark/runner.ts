@@ -127,6 +127,9 @@ export async function runAcceptanceCheck(check: AcceptanceCheck, ws: string, rep
   const base = { id: check.id, type: check.type };
   const done = (passed: boolean | null, detail?: string): CheckResult =>
     ({ ...base, passed, ...(detail ? { detail } : {}) });
+  // Verify files are scoped to THIS check: injected before it runs and removed
+  // right after, so sibling checks (e.g. `go test ./...` guards) never see them.
+  const localInjected: string[] = [];
   try {
     // Verify-file injection (idempotent) before any automated check type.
     const inject = check.params.injectFiles;
@@ -135,6 +138,7 @@ export async function runAcceptanceCheck(check: AcceptanceCheck, ws: string, rep
         if (item.from && item.to) {
           await fs.mkdir(path.join(ws, path.dirname(item.to)), { recursive: true });
           await fs.copyFile(path.join(repoRoot, item.from), path.join(ws, item.to));
+          localInjected.push(item.to);
           injectedFiles?.push(item.to);
         }
       }
@@ -167,9 +171,15 @@ export async function runAcceptanceCheck(check: AcceptanceCheck, ws: string, rep
         const ok = new RegExp(pattern).test(diff.output);
         return done(ok, ok ? undefined : `git diff HEAD lacks /${pattern}/`);
       }
+      default:
+        return done(false, `unknown check type: ${check.type}`);
     }
   } catch (error) {
     return done(false, error instanceof Error ? error.message : String(error));
+  } finally {
+    for (const rel of localInjected) {
+      await fs.rm(path.join(ws, rel), { force: true }).catch(() => {});
+    }
   }
 }
 
