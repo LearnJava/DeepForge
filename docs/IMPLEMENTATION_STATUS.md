@@ -1,7 +1,7 @@
 # DeepForge — Implementation Status
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
-**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED; Stage 4: 4.1–4.6 done; S4-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M; Stage 5: 5.1–5.3 done; S5-REVIEW — L3 выполнен по ADR-013, verdict **FAIL**; Stage 6: 6.1–6.5 done; S6-REVIEW — BLOCKED, live L3 не выполнялся (бюджет исчерпан, гейты требуют ADR); Stage 7: 7.1–7.2 done; см. `benchmarks/reviews/stage-3/REPORT.md`, `benchmarks/reviews/stage-4/REPORT.md`, `benchmarks/reviews/stage-5/REPORT.md`, `benchmarks/reviews/stage-6/REPORT.md`, `docs/questions/S3-REVIEW.md`, `docs/questions/S4-REVIEW.md`, `docs/questions/S5-REVIEW.md`, `docs/questions/S6-REVIEW.md`).
+**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED; Stage 4: 4.1–4.6 done; S4-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M; Stage 5: 5.1–5.3 done; S5-REVIEW — L3 выполнен по ADR-013, verdict **FAIL**; Stage 6: 6.1–6.5 done; S6-REVIEW — BLOCKED, live L3 не выполнялся (бюджет исчерпан, гейты требуют ADR); Stage 7: 7.1–7.3 done; см. `benchmarks/reviews/stage-3/REPORT.md`, `benchmarks/reviews/stage-4/REPORT.md`, `benchmarks/reviews/stage-5/REPORT.md`, `benchmarks/reviews/stage-6/REPORT.md`, `docs/questions/S3-REVIEW.md`, `docs/questions/S4-REVIEW.md`, `docs/questions/S5-REVIEW.md`, `docs/questions/S6-REVIEW.md`).
 Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **268 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
@@ -50,6 +50,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 | `src/intelligence/tool-selector.ts` | ✅ | Tool Selector + Re-read Check (6.5): `shouldReread` (кэш 3.7), выбор самого узкого инструмента (search/list/summary/symbol/full), symbol→range read в `Agent.run()` с trace `symbolQuery`, `file.cache_hit` с `blocked:true`, side-effects не авто-повторяются |
 | `src/memory/{project,error}.ts` | ✅ | Project/Error Memory (7.1): `.deepforge/memory.json`, запись только из `verifiedFacts` с резолвящимся evidence (гипотезы/секреты отклоняются), `confidence *= 0.95` за период неиспользования, `error signature→fix` lookup перед повтором; wired в `Agent.run()` с trace `memory.retrieval`; `DEEPFORGE_MEMORY_ENABLED` (true) |
 | `src/memory/cache.ts` | ✅ | Multi-level Cache + Invalidation (7.2): file content / read-only tool results / context pack; hash-first invalidation + workspace fingerprint + TTL; writes/commands/network never cached; stats; wired в `Agent.run()` с trace `cache.hit`; `DEEPFORGE_CACHE_ENABLED`/`DEEPFORGE_CACHE_TTL_MS` |
+| `src/memory/prefix.ts` | ✅ | Prompt Prefix + Provider Cache Analytics (7.3): stable L0+L1(+L2) prefix без timestamps/random IDs; provider-reported cached tokens/hit rate (ADR-004); wired в `Agent.run()` с trace `prefix.built`/`cache.analytics` |
 | `src/tools/index.ts` + tools/* | ✅ | 9 tools incl. `update_task_state`, schema validation, path/symlink protection |
 | `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
 | `src/usage/*` | ✅ | usage normalization, price schedules, cost ledger |
@@ -58,7 +59,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Tests
 
-✅ **268 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **272 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget (7) + budget fail-closed (9:
 `tests/budget.test.ts`) + trace (6: `tests/trace.test.ts`) + task-state
 (10: `tests/task-state.test.ts`) + scanner (6: `tests/scanner.test.ts`) +
@@ -70,7 +71,7 @@ compaction (17: `tests/compaction.test.ts`) + resume (6: `tests/resume.test.ts`)
 `tests/controller.test.ts`) + symbols (5: `tests/symbols.test.ts`) + deps (3: `tests/deps.test.ts`) + test-map (2:
 `tests/test-map.test.ts`) + lsp (4: `tests/lsp.test.ts`) + 6 real-process
 integration tests
-(`tests/process/process.test.ts`) + memory (7: `tests/memory.test.ts`) + cache (6: `tests/cache.test.ts`) + 34 benchmark harness tests
+(`tests/process/process.test.ts`) + memory (7: `tests/memory.test.ts`) + cache (6: `tests/cache.test.ts`) + prefix (4: `tests/prefix.test.ts`) + 34 benchmark harness tests
 (`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
 calibration/isolation/probe/reReadRatio (9) + clone-URL resolve (7) +
 harness correctness — cwd, activity invariant, vacuous/guard/manual-gated,
@@ -99,7 +100,7 @@ benchmark single-writer lock (2: `tests/benchmark-lock.test.ts`).
 | `src/quality` (Stage 4) | 🟡 4.1 done (diff-inspector); 4.2 done (test-discovery); 4.3 done (test-runner); 4.4 done (failure-classifier); 4.5 done (completion-verifier); 4.6 done (policy); S4-REVIEW BLOCKED (без live L3, бюджет 9.7M/10M) |
 | `src/progress` (Stage 5) | 🟡 5.1 done (progress tracker); 5.2 done (semantic loop detection); 5.3 done (next action controller); S5-REVIEW done — L3 verdict FAIL (targets/guards/veto, probes+wiring green; `benchmarks/reviews/stage-5/REPORT.md`) |
 | `src/intelligence`, LSP (Stage 6) | 🟡 6.1 done (`src/intelligence/symbols.ts`: regex Symbol Index Rust/TS, find/dependencies/dependents); 6.2 done (`src/intelligence/deps.ts`: граф импортов/модулей/use, транзитивный impact, связь с RepoMap); 6.3 done (`src/intelligence/test-map.ts`: test→source по имени/импортам/lcov, source→tests, `cargo test -p`); 6.4 done (`src/intelligence/lsp.ts`: read-only LSP, fallback на Symbol Index, guard/no workspace edit, конфиг intelligence); 6.5 done (`src/intelligence/tool-selector.ts`: re-read check + symbol/narrow selection, wired в `Agent.run()`, trace `symbolQuery`/`file.cache_hit`); S6-REVIEW BLOCKED (без live L3; гейты Stage 6 требуют ADR, бюджет исчерпан; `benchmarks/reviews/stage-6/REPORT.md`) |
-| `src/memory`, project cache (Stage 7) | 🟡 7.1 done (`src/memory/{project,error}.ts`: `.deepforge/memory.json`, verifiedFacts-only, decay, error→fix, secrets rejected, wired в `Agent.run()`/trace `memory.retrieval`, `DEEPFORGE_MEMORY_ENABLED`); 7.2 done (`src/memory/cache.ts`: multi-level cache file/tool/context, hash-first invalidation, TTL, stats, wired в `Agent.run()`/trace `cache.hit`, `DEEPFORGE_CACHE_ENABLED`/`DEEPFORGE_CACHE_TTL_MS`); 7.3–7.4 not started |
+| `src/memory`, project cache (Stage 7) | 🟡 7.1 done (`src/memory/{project,error}.ts`: `.deepforge/memory.json`, verifiedFacts-only, decay, error→fix, secrets rejected, wired в `Agent.run()`/trace `memory.retrieval`, `DEEPFORGE_MEMORY_ENABLED`); 7.2 done (`src/memory/cache.ts`: multi-level cache file/tool/context, hash-first invalidation, TTL, stats, wired в `Agent.run()`/trace `cache.hit`, `DEEPFORGE_CACHE_ENABLED`/`DEEPFORGE_CACHE_TTL_MS`); 7.3 done (`src/memory/prefix.ts`: stable L0+L1(+L2) prefix, provider-reported cache analytics, wired в `Agent.run()`/trace `prefix.built`+`cache.analytics`); 7.4 not started |
 | Benchmark harness (phase 0.3) | ✅ harness done |
 | Benchmark baseline (phase 0.4) | 🟡 partial-final (2026-12-16): 18 прогонов (9×2) и `REPORT.md` есть, цифры сверены с `report.json`; blocked/не снято — `run-2/*.bench-events.jsonl` не сохранены (known issue #13), повтор запрещён бюджетом ≈9.7M/10M (см. `REPORT.md`, `docs/questions/0.4.md` Addendum 5–6) |
 | Benchmark acceptance run engine (phase 0.5, `scripts/acceptance.ts`) | ✅ engine implemented (`src/benchmark/acceptance.ts` + CLI; `npm run acceptance -- --stage N`); S3-REVIEW и S4-REVIEW BLOCKED по бюджету (≈9.7M/10M, остаток ≈0.3M), candidate runs/traces отсутствуют; S5-REVIEW выполнен live L3 по ADR-013: verdict FAIL (`benchmarks/reviews/stage-5/REPORT.md`); S6-REVIEW BLOCKED без live L3 (бюджет не выделен, гейты Stage 6 невычислимы без ADR; `benchmarks/reviews/stage-6/REPORT.md`) |
@@ -1249,6 +1250,41 @@ benchmark single-writer lock (2: `tests/benchmark-lock.test.ts`).
 
 #### Следующий шаг
 - 7.3 Prompt Prefix + Provider Cache Analytics (`feat/stage7-prefix`).
+
+### 7.3 Prompt Prefix + Provider Cache Analytics — done (2026-12-17)
+
+#### Что сделано
+- `src/memory/prefix.ts`: `buildPromptPrefix` строит детерминированный
+  префикс в порядке L0 → L1 → L2 (L2 опционален), без timestamps/random IDs;
+  hash — только диагностический (ADR-004). `ProviderCacheAnalytics`
+  аккумулирует только provider-reported `promptTokens`/`cachedPromptTokens`
+  (`cacheHitRate` — null, пока cached-поле не reportнуто); локальный hash
+  не считается cache hit.
+- `src/runtime/agent.ts`: при включённом context prefix строится из
+  ContextPack (включая resume-pack) и эмитит trace `prefix.built` (layers,
+  hash, chars); на каждый ответ провайдера `cache.analytics` пишет
+  provider-reported cached tokens/hit rate с diagnostic `prefixHash`;
+  доступны `getProviderCacheStats()` и `getPromptPrefix()`.
+- Порядок: hash-first инвалидация context cache (7.2) выполняется до
+  построения prefix из актуального pack.
+- `tests/prefix.test.ts`: 4 теста — обязательные (`stable prefix ordering`,
+  `no timestamps in prefix`, `analytics only from provider usage`) +
+  интеграционный probe на `Agent.run()`.
+
+#### Тестирование
+- `npm test` → 272/272 pass.
+- `npm run typecheck` → зелёный; `npm run build` → зелёный.
+
+#### Live-прогон
+- Не выполнялся: не требуется для unit/integration-приёмки 7.3;
+  live-бенчмарк не запускался, токены не расходовались.
+
+#### Открытые вопросы / блокеры
+- Нет. Аналитика in-memory в пределах экземпляра `Agent`; персистентность
+  и оптимизация по трейсам — 7.4.
+
+#### Следующий шаг
+- 7.4 Cost Optimization (`feat/stage7-cost`).
 
 ## Known issues
 

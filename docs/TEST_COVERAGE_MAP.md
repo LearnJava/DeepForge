@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 268 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 272 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -527,6 +527,20 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 268 tot
   default/override.
 - Не защищено: персистентность кэша между процессами, работа под
   конкурентной записью, live-бенчмарк.
+
+## tests/prefix.test.ts (4 tests)
+- Тестируемые src-модули: `src/memory/prefix.ts` (`buildPromptPrefix`,
+  `ProviderCacheAnalytics`), `src/runtime/agent.ts` (`prefix.built`,
+  `cache.analytics`, `getProviderCacheStats`, `getPromptPrefix`).
+- Защищённое поведение: канонический порядок L0 → L1 → L2 и L2 опционален
+  (`stable prefix ordering`); детерминированный текст/hash не зависит от
+  времени и не содержит timestamp-паттернов (`no timestamps in prefix`);
+  cached tokens/hit rate считаются только из provider-reported usage,
+  локальный hash не даёт hit (`analytics only from provider usage`);
+  `Agent.run()` эмитит `prefix.built` и `cache.analytics` с provider-reported
+  полями.
+- Не защищено: live-провайдерский prompt cache, персистентность аналитики
+  между процессами, оптимизация стоимости по трейсам (7.4).
 
 ## Сводные пробелы (для Stage 3+)
 - `enforceHistoryLimit` удалён в 3.8 (заменён structured compaction); тихая
