@@ -21,7 +21,16 @@ Benchmark harness for DeepForge (plan item 0.3). Tasks live in
 npm run benchmark -- --tasks small-01            # one task (live, needs DEEPSEEK_API_KEY)
 npm run benchmark -- --all --tag baseline-a      # all tasks
 npm run benchmark -- --tasks small-01 --inprocess # mock provider (tests only)
+npm run acceptance -- --stage 3                 # Stage Review verdict -> benchmarks/reviews/stage-3/REPORT.md
+npm run acceptance -- --stage 3 --candidate <run paths> --baseline <run paths> --traces <jsonl paths> [--probes probes.json] [--out REPORT.md]
 ```
+
+Acceptance engine (plan 0.5): reads `gates.json` + ≥N candidate run reports +
+2 baseline runs + trace JSONL + probe outcomes; default candidate discovery is
+`benchmarks/reviews/stage-N/runs/`, default baseline is the first
+`benchmarks/baselines/*/run-*` pair, traces default to
+`benchmarks/reviews/stage-N/traces/`. Verdict is by median; `exit 0` = PASS,
+`1` = FAIL. Thresholds stay only in `gates.json`.
 
 Default mode spawns real `deepforge run` processes via `spawnDeepforge()`
 (subprocess mode). `--inprocess` injects a provider directly into `Agent.run()`
