@@ -38,6 +38,12 @@ import {
   DEFAULT_CONTEXT_MAX_TOKENS,
   DEFAULT_LAYER_BUDGETS
 } from "../context/budgeter.js";
+import {
+  compactHistory,
+  DEFAULT_COMPACTION_THRESHOLD,
+  estimateHistoryTokens,
+  type CompactionReason
+} from "../context/compaction.js";
 import type { ContextPack, LayerBudgets } from "../context/types.js";
 
 const execFileAsync = promisify(execFile);
@@ -82,6 +88,7 @@ export interface AgentOptions {
     enabled: boolean;
     maxTokens: number;
     layerBudgets: LayerBudgets;
+    compactionThreshold?: number;
   };
   /** Called when a tool needs user confirmation. */
   askUser: (toolName: string, category: PermissionCategory, description: string, preview?: string) => Promise<ApprovalAnswer>;
@@ -168,8 +175,10 @@ export class Agent {
     const contextConfig = this.options.context ?? {
       enabled: true,
       maxTokens: DEFAULT_CONTEXT_MAX_TOKENS,
-      layerBudgets: DEFAULT_LAYER_BUDGETS
+      layerBudgets: DEFAULT_LAYER_BUDGETS,
+      compactionThreshold: DEFAULT_COMPACTION_THRESHOLD
     };
+    const compactionThreshold = contextConfig.compactionThreshold ?? DEFAULT_COMPACTION_THRESHOLD;
     if (contextConfig.enabled) {
       const pack = await this.buildContext(task, taskStateUpdater, contextConfig);
       this.applyContextToMessages(messages, pack);
@@ -179,6 +188,37 @@ export class Agent {
         dropped: pack.dropped
       });
     }
+
+    const compactMessages = async (reason: CompactionReason, force: boolean): Promise<void> => {
+      if (!force) {
+        const historyBudgetTokens = Math.min(
+          contextConfig.maxTokens,
+          Math.max(1, Math.floor((this.options.maxHistoryChars || DEFAULT_MAX_HISTORY_CHARS) / 4))
+        );
+        if (estimateHistoryTokens(messages) <= historyBudgetTokens * compactionThreshold) return;
+      }
+      let repoMap = "";
+      try {
+        const info = await scanWorkspace(this.options.workspace);
+        repoMap = buildRepoMap(info, { cache: this.repoMapCache }).text;
+      } catch {
+        // Compaction must never break the agent run.
+      }
+      const result = await compactHistory(messages, {
+        reason,
+        updater: taskStateUpdater,
+        maxTokens: contextConfig.maxTokens,
+        layerBudgets: contextConfig.layerBudgets,
+        repoMap,
+        systemPrompt: SYSTEM_PROMPT,
+        ...(task ? { task } : {}),
+        ...(trace ? { trace } : {})
+      });
+      if (result.applied) {
+        messages.length = 0;
+        messages.push(...result.messages);
+      }
+    };
     const persistedCost = typeof state.totals.costUsd === "number" ? state.totals.costUsd : 0;
     const persistedCostUnknown = state.totals.costUnknown === true || state.totals.costUsd === null;
     const costUnknown = persistedCostUnknown || !this.options.costEstimator;
@@ -194,6 +234,7 @@ export class Agent {
       requestsWithoutUsage: state.totals.requestsWithoutUsage ?? 0
     };
     this.updateBudgetReport(totals);
+    if (resume) await compactMessages("resume", true);
     let mutatingToolUsed = false;
 
     const persistState = async () => {
@@ -233,26 +274,7 @@ export class Agent {
         return finish("budget_exceeded", this.budgetMessage(totals), turn);
       }
 
-      const bounded = this.enforceHistoryLimit(messages);
-      if (bounded.compacted) {
-        await this.store.append(sessionId, {
-          type: "state", at: new Date().toISOString(),
-          data: { status: "compacted", detail: `history reduced to ${bounded.messages.length} messages` }
-        });
-        await trace?.append("context.compacted", {
-          reason: "history_limit",
-          messagesBefore: bounded.messagesBefore,
-          messagesAfter: bounded.messages.length,
-          kept: { messages: bounded.messages.length },
-          dropped: bounded.dropped.map(m => ({
-            role: m.role,
-            chars: (m.content ?? "").length,
-            ...(m.tool_calls?.length ? { toolCalls: m.tool_calls.map(c => c.name) } : {})
-          }))
-        });
-        messages.length = 0;
-        messages.push(...bounded.messages);
-      }
+      await compactMessages("history_limit", false);
 
       this.options.onEvent?.({ type: "llm_request", data: { turn, model: this.options.model } });
       let result;
@@ -636,44 +658,6 @@ export class Agent {
     }
     const userBlocks = built.filter(m => m.role === "user");
     if (userBlocks.length) messages.splice(1, 0, ...userBlocks);
-  }
-
-  /**
-   * Bounds history size. Keeps system + first user message + a valid suffix of
-   * complete turns (assistant+tool groups are never split). Deterministic
-   * safety net; the structured compactor arrives with the context engine.
-   */
-  private enforceHistoryLimit(messages: ChatMessage[]): { messages: ChatMessage[]; compacted: boolean; messagesBefore: number; dropped: ChatMessage[] } {
-    const limit = this.options.maxHistoryChars || DEFAULT_MAX_HISTORY_CHARS;
-    const size = () => JSON.stringify(messages).length;
-    if (size() <= limit) return { messages, compacted: false, messagesBefore: messages.length, dropped: [] };
-
-    const head = messages.slice(0, 2); // system + first user task
-    const rest = messages.slice(2);
-    // Valid cut points: indices where a new turn group starts (non-tool role).
-    const cutCandidates: number[] = [];
-    for (let i = 0; i < rest.length; i++) {
-      if (rest[i]!.role !== "tool") cutCandidates.push(i);
-    }
-    // Pick the earliest cut that brings suffix under budget (keep as much as fits from the end).
-    let chosen = -1;
-    for (const cut of cutCandidates) {
-      const candidate = [...head, ...rest.slice(cut)];
-      if (JSON.stringify(candidate).length <= limit) { chosen = cut; break; }
-    }
-    if (chosen < 0) {
-      // Even the smallest valid suffix is too big — keep only head + last message.
-      const last = rest[rest.length - 1];
-      const candidate = last ? [...head, last] : head;
-      const dropped = last ? rest.slice(0, -1) : rest;
-      return { messages: candidate, compacted: true, messagesBefore: messages.length, dropped };
-    }
-    const omitted = chosen;
-    const summary: ChatMessage = {
-      role: "user",
-      content: `[context compaction] ${omitted} earlier message(s) were omitted to fit the context budget. Key state: see session transcript on disk.`
-    };
-    return { messages: [...head, summary, ...rest.slice(chosen)], compacted: true, messagesBefore: messages.length, dropped: rest.slice(0, chosen) };
   }
 
   /** Mechanical TaskState fields filled by the runtime from real tool results. */

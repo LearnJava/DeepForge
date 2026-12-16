@@ -35,6 +35,7 @@ const schema = z.object({
   DEEPFORGE_CONTEXT_ENABLED: z.string().default("true"),
   DEEPFORGE_CONTEXT_MAX_TOKENS: z.coerce.number().int().positive().default(32_000),
   DEEPFORGE_CONTEXT_LAYER_BUDGETS: z.string().default(JSON.stringify(DEFAULT_LAYER_BUDGETS)),
+  DEEPFORGE_CONTEXT_COMPACTION_THRESHOLD: z.coerce.number().gt(0).lte(1).default(0.8),
   DEEPFORGE_PERMISSION_READ: policySchema.default("allow"),
   DEEPFORGE_PERMISSION_WRITE: policySchema.default("ask"),
   DEEPFORGE_PERMISSION_EXECUTE: policySchema.default("ask"),
@@ -71,6 +72,7 @@ export interface AppConfig {
     enabled: boolean;
     maxTokens: number;
     layerBudgets: LayerBudgets;
+    compactionThreshold: number;
   };
 }
 
@@ -172,7 +174,8 @@ export function loadConfig(cwd = process.cwd()): AppConfig {
     context: {
       enabled: parseBool(env.DEEPFORGE_CONTEXT_ENABLED),
       maxTokens: env.DEEPFORGE_CONTEXT_MAX_TOKENS,
-      layerBudgets: parseLayerBudgets(env.DEEPFORGE_CONTEXT_LAYER_BUDGETS)
+      layerBudgets: parseLayerBudgets(env.DEEPFORGE_CONTEXT_LAYER_BUDGETS),
+      compactionThreshold: env.DEEPFORGE_CONTEXT_COMPACTION_THRESHOLD
     }
   };
 }

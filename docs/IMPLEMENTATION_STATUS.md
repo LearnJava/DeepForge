@@ -1,15 +1,15 @@
 # DeepForge — Implementation Status
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
-**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage Review ещё не запускался — Stage 3 в процессе: 3.1–3.7 done).
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **151 automated tests pass.**
+**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage Review ещё не запускался — Stage 3 в процессе: 3.1–3.8 done).
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **156 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **151/151 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **156/156 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -20,7 +20,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 |---|---|---|
 | `src/cli.ts` | ✅ | run/resume/sessions/session show\|export/usage/cost/doctor/init + REPL; headless env mode; exit codes 0/1/2/3/4/5/130 |
 | `src/config.ts` | ✅ | zod env schema + `.deepforge/config.json`, file < env |
-| `src/runtime/agent.ts` | ✅ | agent loop, budgets, loop detection, history limit, context builder wiring, onEvent hook |
+| `src/runtime/agent.ts` | ✅ | agent loop, budgets, loop detection, structured compaction wiring, context builder wiring, onEvent hook |
 | `src/runtime/permissions.ts` | ✅ | categories + deny/ask/allow/session |
 | `src/runtime/session-lock.ts` | ✅ | PID liveness, ownership token, atomic stale recovery |
 | `src/runtime/event-log.ts` | ✅ | opt-in JSONL event log (`DEEPFORGE_EVENT_LOG`, v:1) |
@@ -32,6 +32,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 | `src/context/repo-map.ts` | ✅ | Repository Map (3.5): text map ≤2000 tokens (tree, entry points, manifests, key dirs, languages), session cache invalidated by scanner input hash |
 | `src/context/{types,budgeter,builder}.ts` | ✅ | Context Builder L0–L5 + Budgeter (3.6): priority budgets, layer truncation with marker, `formatAsMessages`, wired into `Agent.run()` |
 | `src/context/file-cache.ts` | ✅ | Session file read cache (3.7): content-hash hits, `file.cache_hit`, invalidation on write/patch, wired into `Agent` read_file dispatch |
+| `src/context/compaction.ts` | ✅ | Structured compaction (3.8): threshold/resume/manual triggers, TaskState extraction via Updater, L5 summary, fail-closed anchor validation, `context.compacted` with `dropped[]` |
 | `src/tools/index.ts` + tools/* | ✅ | 9 tools incl. `update_task_state`, schema validation, path/symlink protection |
 | `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
 | `src/usage/*` | ✅ | usage normalization, price schedules, cost ledger |
@@ -40,12 +41,13 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Tests
 
-✅ **151 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **156 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget (7) + budget fail-closed (9:
 `tests/budget.test.ts`) + trace (6: `tests/trace.test.ts`) + task-state
 (10: `tests/task-state.test.ts`) + scanner (6: `tests/scanner.test.ts`) +
 repo-map (3: `tests/repo-map.test.ts`) + context-builder (8:
-`tests/context-builder.test.ts`) + file-cache (3: `tests/file-cache.test.ts`) + 6 real-process
+`tests/context-builder.test.ts`) + file-cache (3: `tests/file-cache.test.ts`) +
+compaction (5: `tests/compaction.test.ts`) + 6 real-process
 integration tests
 (`tests/process/process.test.ts`) + 33 benchmark harness tests
 (`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
@@ -68,7 +70,8 @@ probes; report written to temp dir).
 | `src/context/repo-map.ts` (Stage 3.5) | ✅ done: repo map text, entry points, token budget, session cache by scanner input hash |
 | `src/context/{types,budgeter,builder}.ts` (Stage 3.6) | ✅ done: L0–L5 context pack, priority budgeter, message formatting, `context.built` |
 | `src/context/file-cache.ts` (Stage 3.7) | ✅ done: session read cache by content hash, `file.cache_hit`, invalidation on write/patch |
-| `src/context` (Stage 3.8+) | ❌ not started |
+| `src/context/compaction.ts` (Stage 3.8) | ✅ done: structured compaction, anchor validation fail-closed, `context.compacted` with `dropped[]` |
+| `src/context` (Stage 3.9+) | ❌ not started |
 | `src/quality` (Stage 4) | ❌ not started |
 | `src/progress` (Stage 5) | ❌ not started |
 | `src/intelligence`, LSP (Stage 6) | ❌ not started |
@@ -334,6 +337,48 @@ probes; report written to temp dir).
 #### Следующий шаг
 - 3.8 Structured Compaction (`feat/stage3-compaction`).
 
+### 3.8 Structured Compaction — done (2026-12-16)
+
+#### Что сделано
+- `src/context/compaction.ts`: `compactHistory()` — структурированная компакция:
+  - Триггеры: токены истории > `DEEPFORGE_CONTEXT_COMPACTION_THRESHOLD` (0.8)
+    от бюджета (min `context.maxTokens`, `maxHistoryChars/4`), при `resume`
+    (принудительно до цикла), ручной вызов `compactHistory(..., {reason:"manual"})`.
+  - Извлечение из истории через `TaskStateUpdater` (идемпотентно): решения,
+    verified facts (при наличии evidence), гипотезы, inspected/changed files,
+    test results, failedAttempts из `update_task_state` и ошибок инструментов.
+  - L5-саммари из TaskState; сборка `ContextPack` (L0–L5), маркер
+    `[context compaction]` в L0 (не усекается), фраза «see session transcript
+    on disk» удалена.
+  - Anchor-валидация fail-closed: все verifiedFacts, decisions, open-критерии,
+    in_progress-шаги обязаны присутствовать в новом контексте; иначе компакция
+    не применяется и эмитится `context.compacted` с `applied:false`/`error`/
+    `missingAnchors`, сообщения не меняются.
+  - Успех: история в памяти заменяется сообщениями `ContextPack` (транскрипт
+    на диске не изменяется), эмитится `context.compacted` с `reason`,
+    `messagesBefore/After`, `layers`, `dropped[]`.
+- `src/runtime/agent.ts`: `enforceHistoryLimit()` удалён; вместо него
+  `compactHistory()` на каждом ходу по порогу и перед resume; транскрипт
+  больше не дописывается событием `compacted`.
+- `src/config.ts`: `DEEPFORGE_CONTEXT_COMPACTION_THRESHOLD` (0.8, (0,1]).
+- Тесты `tests/compaction.test.ts` (5): порог + событие с `dropped[]`,
+  fail-closed при пропавшем якоре, извлечение из истории, resume-триггер,
+  парсинг конфига. Полная матрица компакции — отдельный пункт 3.10.
+
+#### Тестирование
+- `npm test` → 156/156 pass.
+- `npm run typecheck` → зелёный; `npm run build` → зелёный.
+
+#### Live-прогон
+- Не выполнялся: не требуется для unit/integration-приёмки 3.8 (live-бенчмарк
+  не запускался, лимит токенов не расходовался).
+
+#### Открытые вопросы / блокеры
+- Нет. Матрица якорей/принудительная компакция/reconciliation — пункт 3.10.
+
+#### Следующий шаг
+- 3.9 Resume / Recovery + intent-log (`feat/stage3-resume`).
+
 ## Known issues
 
 1. `run_command` risk classification is heuristic — unusual destructive
@@ -345,10 +390,7 @@ probes; report written to temp dir).
 4. Legacy sessions (pre-meta events) show `status=?` in `sessions` — cosmetic.
 5. Live smoke covered read/run_command/resume; write_file/apply_patch
    approval UX verified only via unit tests, not live.
-6. Compaction is a deterministic safety truncation, not structured
-   compaction (Stage 3.8).
-7. `enforceHistoryLimit` has a silent `chosen<0` branch without a marker.
-8. `mutatingToolUsed` is not persisted in RuntimeState (verification snapshot
+6. `mutatingToolUsed` is not persisted in RuntimeState (verification snapshot
    may be skipped after resume).
 12. Benchmark runner sets a fallback `DEEPFORGE_BUDGET_TOKENS=999999999`
     neutralizer when a task JSON lacks `maxTokens` (all current tasks define
@@ -358,6 +400,10 @@ probes; report written to temp dir).
     (only patches and hard-task transcripts), so raw event-logs are lost once
     the temp workspace is deleted (`run-2` baseline artifacts). Fix in a
     separate task; regenerating requires a re-run.
+
+Fixed during 3.8 (not known issues): deterministic truncation replaced by
+structured compaction; silent `chosen<0` branch removed (all compactions are
+marked and anchor-validated).
 
 Fixed during 3.2 (not known issues): missing provider `usage` treated as 0
 (now unknown, `requestsWithoutUsage`); `maxRequests` not configurable
