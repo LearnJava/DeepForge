@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { DEFAULT_POLICIES, type PermissionConfig } from "./runtime/permissions.js";
+import { DEFAULT_LAYER_BUDGETS } from "./context/budgeter.js";
+import type { ContextLayer, LayerBudgets } from "./context/types.js";
 import type { Budget, PermissionCategory, PermissionPolicy } from "./types.js";
 
 const policySchema = z.enum(["deny", "ask", "allow", "session"]);
@@ -30,6 +32,9 @@ const schema = z.object({
   DEEPFORGE_SCANNER_MAX_DEPTH: z.coerce.number().int().nonnegative().default(12),
   DEEPFORGE_SCANNER_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),
   DEEPFORGE_SCANNER_LARGE_FILE_BYTES: z.coerce.number().int().positive().default(524_288),
+  DEEPFORGE_CONTEXT_ENABLED: z.string().default("true"),
+  DEEPFORGE_CONTEXT_MAX_TOKENS: z.coerce.number().int().positive().default(32_000),
+  DEEPFORGE_CONTEXT_LAYER_BUDGETS: z.string().default(JSON.stringify(DEFAULT_LAYER_BUDGETS)),
   DEEPFORGE_PERMISSION_READ: policySchema.default("allow"),
   DEEPFORGE_PERMISSION_WRITE: policySchema.default("ask"),
   DEEPFORGE_PERMISSION_EXECUTE: policySchema.default("ask"),
@@ -62,6 +67,33 @@ export interface AppConfig {
     timeoutMs: number;
     largeFileBytes: number;
   };
+  context: {
+    enabled: boolean;
+    maxTokens: number;
+    layerBudgets: LayerBudgets;
+  };
+}
+
+function parseLayerBudgets(raw: string): LayerBudgets {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("DEEPFORGE_CONTEXT_LAYER_BUDGETS must be valid JSON.");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("DEEPFORGE_CONTEXT_LAYER_BUDGETS must be a JSON object.");
+  }
+  const budgets: LayerBudgets = { ...DEFAULT_LAYER_BUDGETS };
+  for (const layer of ["L0", "L1", "L2", "L3", "L4", "L5"] as ContextLayer[]) {
+    const value = (parsed as Record<string, unknown>)[layer];
+    if (value === undefined) continue;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+      throw new Error(`DEEPFORGE_CONTEXT_LAYER_BUDGETS.${layer} must be a non-negative number.`);
+    }
+    budgets[layer] = value;
+  }
+  return budgets;
 }
 
 function parsePolicyEnv(env: Record<string, string | undefined>): PermissionConfig {
@@ -136,6 +168,11 @@ export function loadConfig(cwd = process.cwd()): AppConfig {
       maxDepth: env.DEEPFORGE_SCANNER_MAX_DEPTH,
       timeoutMs: env.DEEPFORGE_SCANNER_TIMEOUT_MS,
       largeFileBytes: env.DEEPFORGE_SCANNER_LARGE_FILE_BYTES
+    },
+    context: {
+      enabled: parseBool(env.DEEPFORGE_CONTEXT_ENABLED),
+      maxTokens: env.DEEPFORGE_CONTEXT_MAX_TOKENS,
+      layerBudgets: parseLayerBudgets(env.DEEPFORGE_CONTEXT_LAYER_BUDGETS)
     }
   };
 }
