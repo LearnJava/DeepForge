@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
+import path from "node:path";
 import { promisify } from "node:util";
 import type {
   AgentEvent,
@@ -21,8 +22,9 @@ import type {
 import { SessionStore, type RuntimeState } from "../storage/session-store.js";
 import { PermissionGate } from "./permissions.js";
 import { validateArgs, ArgumentError } from "../tools/schema.js";
-import { resolveInside } from "../tools/paths.js";
+import { isSensitivePath, resolveInside } from "../tools/paths.js";
 import { TraceWriter } from "../observability/trace.js";
+import { FileCache, hashContent } from "../context/file-cache.js";
 import { TaskStore } from "../task/store.js";
 import { TaskStateUpdater } from "../task/updater.js";
 import { scanWorkspace } from "../context/scanner.js";
@@ -101,6 +103,7 @@ interface Totals {
 export class Agent {
   private budgetReport: BudgetReport;
   private readonly repoMapCache: RepoMapCache = new Map();
+  private readonly fileCache = new FileCache();
 
   constructor(
     private readonly provider: ProviderLike,
@@ -326,7 +329,7 @@ export class Agent {
         const isOverflow = overflow.includes(call);
         const toolMessage = isOverflow
           ? await this.respondTool(sessionId, messages, call, `Tool call limit per turn exceeded (${this.options.maxToolCallsPerTurn}).`)
-          : await this.dispatchTool(sessionId, messages, toolContext, call, state, taskStateUpdater, () => { mutatingToolUsed = true; });
+          : await this.dispatchTool(sessionId, messages, toolContext, call, state, taskStateUpdater, () => { mutatingToolUsed = true; }, trace);
         if (toolMessage === "loop") {
           await trace?.append("loop.detected", { turn, name: call.name, callId: call.id });
           return finish("failed", loopMessage(call), turn + 1);
@@ -401,7 +404,8 @@ export class Agent {
     call: { id: string; name: string; arguments: string },
     state: RuntimeState,
     taskStateUpdater: TaskStateUpdater,
-    markMutating: () => void
+    markMutating: () => void,
+    trace?: TraceWriter
   ): Promise<"loop" | ChatMessage> {
     const key = repeatKey(call.name, call.arguments);
     const prior = state.repeatCalls[key];
@@ -466,11 +470,49 @@ export class Agent {
 
     if (tool.category !== "read") markMutating();
 
+    // Session read cache: only full read_file calls, identified by content hash.
+    const cacheRequest = cacheableReadArg(call.name, args);
+    let cachePath: string | undefined;
+    let cacheHash: string | undefined;
+    if (cacheRequest !== undefined) {
+      try {
+        await resolveInside(context.workspace, cacheRequest);
+        cachePath = path.resolve(context.workspace, cacheRequest);
+        const stat = await fs.stat(cachePath);
+        const maxBytes = context.maxFileBytes ?? 200_000;
+        if (stat.isFile() && stat.size <= maxBytes) {
+          const raw = await fs.readFile(cachePath);
+          if (!raw.includes(0)) {
+            cacheHash = hashContent(raw);
+            const cached = this.fileCache.get(cachePath, cacheHash);
+            if (cached) {
+              await trace?.append("file.cache_hit", {
+                path: (args as { path: string }).path,
+                hash: cached.hash,
+                summary: cached.summary,
+                progress: false
+              });
+              content = truncateToolOutput(cached.content, this.options.maxToolOutputChars);
+              this.recordRepeat(state, key, content);
+              return this.respondTool(sessionId, messages, call, content);
+            }
+          }
+        }
+      } catch { /* missing/unreadable: let the tool report it */ }
+    }
+
     let toolResult;
     try {
       toolResult = await withTimeout(tool.execute(args, context), TOOL_EXEC_TIMEOUT_MS, call.name);
     } catch (error) {
       toolResult = { ok: false, output: "", error: `Tool execution failed: ${error instanceof Error ? error.message : String(error)}` };
+    }
+    if (toolResult.ok && cachePath && cacheHash) {
+      const input = args as { path: string };
+      this.fileCache.set(cachePath, toolResult.output, `${input.path}: ${toolResult.output.split("\n").length} line(s)`, cacheHash);
+    }
+    if (toolResult.ok) {
+      for (const written of writtenPaths(call.name, args, context.workspace)) this.fileCache.invalidate(written);
     }
     await this.autoFillTaskState(call.name, args, toolResult, taskStateUpdater, context.workspace);
     content = toolResult.ok
@@ -693,6 +735,30 @@ export class Agent {
     if (!stdout.trim() && !diff.trim()) return "";
     return `\n\n---\nVerification snapshot (git):\n${stdout.trim()}\n${diff.trim()}`;
   }
+}
+
+function cacheableReadArg(name: string, args: unknown): string | undefined {
+  if (name !== "read_file" || !args || typeof args !== "object") return undefined;
+  const input = args as { path?: unknown; offset?: unknown; limit?: unknown };
+  if (typeof input.path !== "string") return undefined;
+  if (input.offset !== undefined || input.limit !== undefined) return undefined;
+  if (isSensitivePath(input.path)) return undefined;
+  return input.path;
+}
+
+function writtenPaths(name: string, args: unknown, workspace: string): string[] {
+  if (!args || typeof args !== "object") return [];
+  const paths: string[] = [];
+  if (name === "write_file") {
+    const input = args as { path?: unknown };
+    if (typeof input.path === "string") paths.push(input.path);
+  } else if (name === "apply_patch") {
+    const input = args as { edits?: Array<{ path?: unknown }> };
+    for (const edit of input.edits ?? []) {
+      if (typeof edit?.path === "string") paths.push(edit.path);
+    }
+  }
+  return paths.map(p => path.resolve(workspace, p));
 }
 
 function normalizeRelPath(filePath: string): string {

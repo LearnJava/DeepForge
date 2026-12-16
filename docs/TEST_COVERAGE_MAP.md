@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 148 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 151 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -168,7 +168,20 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 148 tot
   эмитит `context.built` с размерами слоёв и dropped; env контекста
   парсятся с дефолтами.
 - Не защищено: пересборка контекста на каждом ходу, интеграция L4 recent
-  из живой истории, кэш чтения (3.7), структурная компакция (3.8).
+  из живой истории, структурная компакция (3.8).
+
+## tests/file-cache.test.ts (3 tests)
+- Тестируемые src-модули: `src/context/file-cache.ts` (`FileCache`,
+  `hashContent`), `src/runtime/agent.ts` (read_file dispatch, инвалидация
+  write/patch, `file.cache_hit`).
+- Защищённое поведение: повторное чтение неизменённого файла отдаётся из
+  кэша и эмитит `file.cache_hit` (с `progress: false`), контент совпадает;
+  `write_file` инвалидирует запись и следующее чтение — miss; изменение
+  файла на диске меняет hash и даёт miss; `FileCache.get` сверяет hash.
+- Не защищено: ranged-чтения (`offset`/`limit`) и `list_files`/`search_text`
+  не кэшируются; инвалидация при внешних изменениях через `run_command`;
+  межпроцессный resume (кэш session-only, in-memory); потребитель
+  «не прогресс» — детектор 5.1/5.2.
 
 ## tests/process/process.test.ts (6 tests)
 - Тестируемые src-модули: `cli.ts`, `sdk.ts` (`spawnDeepforge`),
