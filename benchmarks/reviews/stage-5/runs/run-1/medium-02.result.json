@@ -1,0 +1,62 @@
+{
+  "taskId": "medium-02",
+  "difficulty": "medium",
+  "status": "failed",
+  "success": false,
+  "diffPath": "D:\\Temp\\deepforge-bench-medium-02-mKw9bv\\bench-diff.patch",
+  "metrics": {
+    "taskId": "medium-02",
+    "success": false,
+    "tokens": {
+      "in": 120331,
+      "out": 7707,
+      "cached": 95360
+    },
+    "costUsd": null,
+    "requests": 20,
+    "toolCalls": 54,
+    "repeatedActions": 20,
+    "latencyMs": 58421,
+    "regression": false,
+    "filesRead": 40,
+    "filesModified": 2,
+    "testRuns": 3,
+    "stepsToCompletion": 20,
+    "contextCompactions": 0,
+    "reReadRatio": 0,
+    "falseCompletion": false,
+    "noProgressTokenShare": 0.49296302660147767,
+    "falseInterventions": 0,
+    "errors": []
+  },
+  "preChecks": [
+    {
+      "id": "median-verify",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\n✖ tests\\median.verify.test.ts (260.5931ms)\nℹ tests 1\nℹ suites 0\nℹ pass 0\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 272.9756\n\n✖ failing tests:\n\ntest at tests\\median.verify.test.ts:1:1\n✖ tests\\median.verify.test.ts (260.5931ms)\n  'test failed'"
+    },
+    {
+      "id": "median-export",
+      "type": "file-contains",
+      "passed": false,
+      "detail": "src/stats.ts does not contain \"export function median\""
+    }
+  ],
+  "postChecks": [
+    {
+      "id": "median-verify",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\n✖ tests\\median.verify.test.ts (289.8589ms)\nℹ tests 1\nℹ suites 0\nℹ pass 0\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 309.1552\n\n✖ failing tests:\n\ntest at tests\\median.verify.test.ts:1:1\n✖ tests\\median.verify.test.ts (289.8589ms)\n  'test failed'"
+    },
+    {
+      "id": "median-export",
+      "type": "file-contains",
+      "passed": true
+    }
+  ],
+  "sessionId": "bench-medium-02-mxqmsldl",
+  "workspace": "D:\\Temp\\deepforge-bench-medium-02-mKw9bv",
+  "wallClockMs": 58430
+}

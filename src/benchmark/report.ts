@@ -19,6 +19,10 @@ export interface BenchmarkMetrics {
   contextCompactions: number;
   reReadRatio: number;
   falseCompletion: boolean;
+  /** Share of tokens spent on turns with no mechanical progress signal (ADR-013). */
+  noProgressTokenShare: number | null;
+  /** Controller interventions observed in a successful run (ADR-013). */
+  falseInterventions: number;
   errors: string[];
 }
 

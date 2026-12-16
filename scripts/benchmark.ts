@@ -6,6 +6,7 @@ import { loadAllTasks, type BenchmarkTask } from "../src/benchmark/task-schema.j
 import { runBenchmarkTask, taskErrorResult, type RunnerOptions } from "../src/benchmark/runner.js";
 import { buildReport, writeReport } from "../src/benchmark/report.js";
 import type { TaskRunResult } from "../src/benchmark/report.js";
+import { acquireBenchmarkLock } from "../src/benchmark/run-lock.js";
 
 /**
  * Benchmark CLI (plan 0.3):
@@ -21,19 +22,18 @@ import type { TaskRunResult } from "../src/benchmark/report.js";
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TASKS_DIR = path.join(REPO_ROOT, "benchmarks", "tasks");
 const RESULTS_DIR = path.join(REPO_ROOT, "benchmarks", "results");
-/** Tasks whose session transcripts are committed as evidence. */
-const TRANSCRIPT_TASKS = new Set(["hard-ext-01", "hard-lumen-01", "hard-resume-01"]);
 
-function parseArgs(argv: string[]): { tasks?: string[]; all: boolean; tag: string; inprocess: boolean } {
-  const out = { tasks: undefined as string[] | undefined, all: false, tag: "run", inprocess: false };
+function parseArgs(argv: string[]): { tasks?: string[]; all: boolean; tag: string; inprocess: boolean; progress: boolean } {
+  const out = { tasks: undefined as string[] | undefined, all: false, tag: "run", inprocess: false, progress: true };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--all") out.all = true;
     else if (a === "--tasks") out.tasks = (argv[++i] ?? "").split(",").map(s => s.trim()).filter(Boolean);
     else if (a === "--tag") out.tag = argv[++i] ?? out.tag;
     else if (a === "--inprocess") out.inprocess = true;
+    else if (a === "--progress") out.progress = (argv[++i] ?? "on") !== "off";
     else if (a === "--help" || a === "-h") {
-      console.log("Usage: benchmark --tasks id1,id2 | --all [--tag label] [--inprocess]");
+      console.log("Usage: benchmark --tasks id1,id2 | --all [--tag label] [--inprocess] [--progress on|off]");
       process.exit(0);
     } else {
       console.error(`Unknown argument: ${a}`);
@@ -60,6 +60,19 @@ async function selectTasks(args: ReturnType<typeof parseArgs>): Promise<Benchmar
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const tasks = await selectTasks(args);
+  const lock = acquireBenchmarkLock(REPO_ROOT, args.tag);
+  const release = () => lock.release();
+  process.once("exit", release);
+  process.once("SIGINT", () => { release(); process.exit(130); });
+  process.once("SIGTERM", () => { release(); process.exit(143); });
+  try {
+    await runBenchmark(args, tasks);
+  } finally {
+    release();
+  }
+}
+
+async function runBenchmark(args: ReturnType<typeof parseArgs>, tasks: BenchmarkTask[]): Promise<void> {
   console.log(`Benchmark: ${tasks.length} task(s), tag=${args.tag}, mode=${args.inprocess ? "inprocess" : "subprocess"}`);
 
   const results: TaskRunResult[] = [];
@@ -72,6 +85,7 @@ async function main(): Promise<void> {
       result = await runBenchmarkTask(task, {
         mode: args.inprocess ? "inprocess" : "subprocess",
         repoRoot: REPO_ROOT,
+        ...(!args.progress ? { env: { DEEPFORGE_PROGRESS_ENABLED: "false" } } : {}),
         log: msg => console.log(`  ${msg}`)
       } satisfies RunnerOptions);
     } catch (error) {
@@ -87,14 +101,18 @@ async function main(): Promise<void> {
       console.log(`  ✗ ${c.id}: ${(c.detail ?? "").split("\n")[0]}`);
     }
     // Persist evidence artifacts next to the report: agent patch for every
-    // task, session transcript for the hard tasks.
+    // task; transcript, trace and bench-events for audit/metrics (ADR-013).
     if (result.diffPath) {
       await fs.copyFile(result.diffPath, path.join(RESULTS_DIR, `${task.id}.patch`)).catch(() => {});
     }
-    if (TRANSCRIPT_TASKS.has(task.id) && result.sessionId && result.workspace) {
-      const transcript = path.join(result.workspace, ".deepforge", "sessions", `${result.sessionId}.jsonl`);
-      await fs.copyFile(transcript, path.join(RESULTS_DIR, `${task.id}.transcript.jsonl`)).catch(() => {});
+    if (result.sessionId && result.workspace) {
+      const sessions = path.join(result.workspace, ".deepforge", "sessions");
+      await fs.copyFile(path.join(sessions, `${result.sessionId}.jsonl`), path.join(RESULTS_DIR, `${task.id}.transcript.jsonl`)).catch(() => {});
+      await fs.copyFile(path.join(sessions, `${result.sessionId}.trace.jsonl`), path.join(RESULTS_DIR, `${task.id}.trace.jsonl`)).catch(() => {});
+      await fs.copyFile(path.join(result.workspace, "bench-events.jsonl"), path.join(RESULTS_DIR, `${task.id}.bench-events.jsonl`)).catch(() => {});
     }
+    // External hard tasks build large target dirs; free the temp workspace before the next task.
+    if (result.workspace) await fs.rm(result.workspace, { recursive: true, force: true }).catch(() => {});
   }
 
   const report = buildReport(args.tag, results);

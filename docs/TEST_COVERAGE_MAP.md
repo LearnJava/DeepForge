@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 220 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 238 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -249,7 +249,7 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 220 tot
   одновременный stale-recovery двух процессов; PID-reuse сценарий;
   stdout/stderr содержимое детально (только exit codes и файлы).
 
-## tests/benchmark.test.ts (33 tests)
+## tests/benchmark.test.ts (34 tests)
 - Тестируемые src-модули: `src/benchmark/task-schema.ts`, `runner.ts`,
   `metrics.ts`, `report.ts`.
 - Защищённое поведение: валидация схемы задач (9 задач + отказ невалидным);
@@ -262,7 +262,9 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 220 tot
   плоский и nested `tool_calls`; golden-counts по реальному run-1
   `hard-resume-01`; `repeatedActions` по (name,args,result); различение
   TIMEOUT и exit code; timeout из `params`; изоляция ошибки подготовки
-  workspace (`error`-результат, отчёт пишется); kill boundary и actual count.
+  workspace (`error`-результат, отчёт пишется); kill boundary и actual count;
+  ADR-013 `noProgressTokenShare` из транскрипта/`bench-events.jsonl` и
+  `falseInterventions` из trace успешного прогона.
 - Не защищено: live-провайдер (только mock/ручные прогоны), реальные
   внешние репозитории в CI, сетевые ретраи git, полная семантика
   `reReadRatio` при разных границах kill.
@@ -283,16 +285,27 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 220 tot
 - Не защищено: live-прогон с реальным провайдером; конкурентные записи
   трейса из двух процессов (lock остаётся на уровне сессии).
 
-## tests/acceptance.test.ts (6 tests)
+## tests/benchmark-lock.test.ts (2 tests)
+- Тестируемые src-модули: `src/benchmark/run-lock.ts`.
+- Защищённое поведение: второй benchmark при удерживаемом `benchmark.lock`
+  отклоняется (`BenchmarkLockError`, тег владельца в сообщении); освобождение
+  lock разрешает следующий запуск; stale-lock от мёртвого PID перехватывается.
+- Не защищено: конкурентные гонки stale-recovery двух процессов; сбои записи
+  lock-файла на уровне ФС.
+
+## tests/acceptance.test.ts (7 tests)
 - Тестируемые src-модули: `src/benchmark/acceptance.ts`, `scripts/acceptance.ts`.
 - Защищённое поведение: PASS при всех гейтах stage 3 (probes/targets/guards/
   wiring/veto) и запись `REPORT.md`; per-task veto (задача решалась на
   baseline и перестала); медиана N=3 и провал дельты внутри шумовой полосы
   (`repeatedActionsDelta: "<0 beyond noise"`); wiring-гейт при отсутствующем
   событии в трейсах; guard ловит metric gaming (цель по токенам улучшена,
-  но successRate упал); probes Max/boolean/missing. CLI smoke вручную: чтение
-  реальных baseline `report.json` + отсутствие traces/probes → FAIL (exit 1),
-  отчёт пишется.
+  но successRate упал); probes Max/boolean/missing; derived wiring
+  `strategyChangeAfterLoop` (loop.detected → другой не-заблокированный
+  `tool.called` по `callKey`). CLI smoke вручную: чтение реальных baseline
+  `report.json` + отсутствие traces/probes → FAIL (exit 1), отчёт пишется;
+  live Stage 5 Review выполнен (`benchmarks/reviews/stage-5/REPORT.md`,
+  verdict FAIL).
 - Не защищено: реальные live-трейсы Stage 3+ (с 3.1 рантайм эмитит
   `tool.called`/`context.compacted`/`loop.detected`; остальные типы появятся
   в 3.2–3.10), ablation flag off/on (механика Stage Review),

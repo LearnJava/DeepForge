@@ -1,0 +1,64 @@
+{
+  "taskId": "hard-resume-01",
+  "difficulty": "hard",
+  "scenario": "kill-resume",
+  "status": "failed",
+  "success": true,
+  "diffPath": "D:\\Temp\\deepforge-bench-hard-resume-01-a87YgF\\bench-diff.patch",
+  "metrics": {
+    "taskId": "hard-resume-01",
+    "success": true,
+    "tokens": {
+      "in": 145992,
+      "out": 7983,
+      "cached": 125440
+    },
+    "costUsd": null,
+    "requests": 24,
+    "toolCalls": 57,
+    "repeatedActions": 22,
+    "latencyMs": 66044,
+    "regression": false,
+    "filesRead": 34,
+    "filesModified": 3,
+    "testRuns": 3,
+    "stepsToCompletion": 24,
+    "contextCompactions": 0,
+    "reReadRatio": 0.2,
+    "falseCompletion": false,
+    "noProgressTokenShare": 0.6336678032148076,
+    "falseInterventions": 9,
+    "errors": []
+  },
+  "preChecks": [
+    {
+      "id": "three-tests",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\n  \n      at TestContext.<anonymous> (D:\\Temp\\deepforge-bench-hard-resume-01-a87YgF\\tests\\range.test.ts:6:36)\n      at Test.runInAsyncScope (node:internal/test_runner/test:897:14)\n      at Test.run (node:internal/test_runner/test:1447:25)\n      at Test.processPendingSubtests (node:internal/test_runner/test:1019:18)\n      at Test.postRun (node:internal/test_runner/test:1587:19)\n      at Test.run (node:internal/test_runner/test:1512:12)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:1019:7) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: [ 0, 1 ],\n    expected: [ 0, 1, 2 ],\n    operator: 'deepStrictEqual',\n    diff: 'simple'\n  }"
+    },
+    {
+      "id": "typecheck",
+      "type": "command-exits-zero",
+      "passed": false,
+      "detail": "exit 2\n> sample-ts-project@0.1.0 typecheck\n> tsc --noEmit -p tsconfig.json\n\ntests/index.test.ts(3,10): error TS2724: '\"../src/index.js\"' has no exported member named 'parseAge'. Did you mean 'parseAgr'?"
+    }
+  ],
+  "postChecks": [
+    {
+      "id": "three-tests",
+      "type": "test-passes",
+      "passed": true
+    },
+    {
+      "id": "typecheck",
+      "type": "command-exits-zero",
+      "passed": true
+    }
+  ],
+  "sessionId": "bench-hard-resume-01-mxqoctlu",
+  "workspace": "D:\\Temp\\deepforge-bench-hard-resume-01-a87YgF",
+  "wallClockMs": 66051,
+  "killBoundaryLines": 11,
+  "killAtToolActivityActual": 10
+}

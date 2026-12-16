@@ -347,12 +347,53 @@ function evaluateProbe(key: string, spec: unknown, probes: Record<string, unknow
   return { id: key, category: "probe", passed: false, detail: "unsupported probe spec" };
 }
 
+function evaluateStrategyChangeAfterLoop(traces: TraceEventLike[]): GateOutcome {
+  const bySession = new Map<string, TraceEventLike[]>();
+  for (const t of traces) {
+    const key = typeof t.sessionId === "string" ? t.sessionId : "__global";
+    const list = bySession.get(key) ?? [];
+    list.push(t);
+    bySession.set(key, list);
+  }
+  let loops = 0;
+  let changed = 0;
+  for (const events of bySession.values()) {
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i]!;
+      if (ev.type !== "loop.detected") continue;
+      const payload = ev.payload as Record<string, unknown> | undefined;
+      if (typeof payload?.controllerStrategy !== "string" || typeof payload.nextAction !== "string") continue;
+      loops++;
+      const loopKey = typeof payload.callKey === "string" ? payload.callKey : "";
+      for (let j = i + 1; j < events.length; j++) {
+        const next = events[j]!;
+        if (next.type !== "tool.called") continue;
+        const nextPayload = next.payload as Record<string, unknown> | undefined;
+        if (nextPayload?.blocked === true) continue;
+        if (typeof nextPayload?.callKey === "string" && nextPayload.callKey !== loopKey) {
+          changed++;
+          break;
+        }
+      }
+    }
+  }
+  return {
+    id: "strategyChangeAfterLoop",
+    category: "wiring",
+    passed: changed > 0,
+    detail: changed > 0
+      ? `${changed} loop event(s) followed by a different tool call`
+      : `no loop.detected with controllerStrategy followed by a different tool call (${loops} loop event(s))`
+  };
+}
+
 function evaluateWiring(wiring: string[], traces: TraceEventLike[]): GateOutcome[] {
   const counts = new Map<string, number>();
   for (const t of traces) {
     if (typeof t.type === "string") counts.set(t.type, (counts.get(t.type) ?? 0) + 1);
   }
   return wiring.map(event => {
+    if (event === "strategyChangeAfterLoop") return evaluateStrategyChangeAfterLoop(traces);
     const count = counts.get(event) ?? 0;
     return {
       id: event,

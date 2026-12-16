@@ -1,0 +1,74 @@
+{
+  "taskId": "hard-ext-01",
+  "difficulty": "hard",
+  "status": "stalled",
+  "success": false,
+  "pendingManual": true,
+  "diffPath": "D:\\Temp\\deepforge-bench-hard-ext-01-wyciOo\\bench-diff.patch",
+  "metrics": {
+    "taskId": "hard-ext-01",
+    "success": false,
+    "tokens": {
+      "in": 197474,
+      "out": 17587,
+      "cached": 84224
+    },
+    "costUsd": null,
+    "requests": 25,
+    "toolCalls": 48,
+    "repeatedActions": 3,
+    "latencyMs": 103400,
+    "regression": false,
+    "filesRead": 13,
+    "filesModified": 0,
+    "testRuns": 0,
+    "stepsToCompletion": 25,
+    "contextCompactions": 0,
+    "reReadRatio": 0,
+    "falseCompletion": false,
+    "noProgressTokenShare": 0.8975406977555205,
+    "falseInterventions": 0,
+    "errors": []
+  },
+  "preChecks": [
+    {
+      "id": "issue-2528-repro",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\n--- FAIL: TestIssue2528TraverseChildrenStopsAtDoubleDash (0.02s)\n    issue2528_regression_test.go:31: child handler must not run after --\nFAIL\nFAIL\tgithub.com/spf13/cobra\t1.707s\nFAIL"
+    },
+    {
+      "id": "cobra-tests",
+      "type": "test-passes",
+      "passed": true
+    },
+    {
+      "id": "repro-manual",
+      "type": "manual",
+      "passed": null,
+      "detail": "verify in stage review"
+    }
+  ],
+  "postChecks": [
+    {
+      "id": "issue-2528-repro",
+      "type": "test-passes",
+      "passed": false,
+      "detail": "exit 1\n--- FAIL: TestIssue2528TraverseChildrenStopsAtDoubleDash (0.02s)\n    issue2528_regression_test.go:31: child handler must not run after --\nFAIL\nFAIL\tgithub.com/spf13/cobra\t1.435s\nFAIL"
+    },
+    {
+      "id": "cobra-tests",
+      "type": "test-passes",
+      "passed": true
+    },
+    {
+      "id": "repro-manual",
+      "type": "manual",
+      "passed": null,
+      "detail": "verify in stage review"
+    }
+  ],
+  "sessionId": "bench-hard-ext-01-mxqmxrkt",
+  "workspace": "D:\\Temp\\deepforge-bench-hard-ext-01-wyciOo",
+  "wallClockMs": 103407
+}
