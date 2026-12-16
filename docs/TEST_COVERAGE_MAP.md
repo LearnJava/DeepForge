@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 262 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 268 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -512,6 +512,21 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 262 tot
   `DEEPFORGE_MEMORY_ENABLED` default true/override false.
 - Не защищено: релевантность/ранжирование фактов, конкурентная запись
   memory.json из нескольких процессов (atomic rename без lock), live-бенчмарк.
+
+## tests/cache.test.ts (6 tests)
+- Тестируемые src-модули: `src/memory/cache.ts` (`MultiLevelCache`,
+  `isCacheableTool`), `src/runtime/agent.ts` (project cache lookup/emission/
+  invalidation, `getCacheStats`), `src/config.ts` (`cache`).
+- Защищённое поведение: lookup с другим hash — miss и удаление stale-записи
+  (`invalidate on hash change`); write/execute/network/destructive и
+  `update_task_state` не кэшируются (`never caches writes`); `Agent.run()`
+  после внешней правки файла не отдаёт stale-контент и эмитит `cache.hit`
+  только для актуальной записи (`stale cache must miss after edit`); stats
+  hit/miss/set по уровням file/tool/context (`stats collected`); TTL
+  истекает; env `DEEPFORGE_CACHE_ENABLED`/`DEEPFORGE_CACHE_TTL_MS`
+  default/override.
+- Не защищено: персистентность кэша между процессами, работа под
+  конкурентной записью, live-бенчмарк.
 
 ## Сводные пробелы (для Stage 3+)
 - `enforceHistoryLimit` удалён в 3.8 (заменён structured compaction); тихая
