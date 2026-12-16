@@ -75,3 +75,7 @@ session-store+lock, tools, usage/budget + 6 real-process integration tests
     neutralizer when a task JSON lacks `maxTokens` (all current tasks set it,
     so the stub is unused); cleanup together with the `BUDGET_REQUESTS`
     channel in stage 3.2.
+
+Fixed during 0.4 (not a known issue): clone-URL host duplication in
+`prepareWorkspace()` — resolved via exported `resolveCloneUrl()` +
+fixture-by-path check (`5b48e75`, regression tests `04c5d7e`).
