@@ -1,15 +1,15 @@
 # DeepForge — Implementation Status
 
 Фактическое состояние: **Stage 2 (process-per-session) завершён**;
-**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED; Stage 4: 4.1–4.6 done; S4-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M; Stage 5: 5.1–5.3 done; S5-REVIEW — L3 выполнен по ADR-013, verdict **FAIL**; Stage 6: 6.1 done, 6.2–6.5 не начаты; см. `benchmarks/reviews/stage-3/REPORT.md`, `benchmarks/reviews/stage-4/REPORT.md`, `benchmarks/reviews/stage-5/REPORT.md`, `docs/questions/S3-REVIEW.md`, `docs/questions/S4-REVIEW.md`, `docs/questions/S5-REVIEW.md`).
-Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **243 automated tests pass.**
+**phase 0.3 (benchmark harness) реализован**; **0.4 двойной live baseline — partial** (блокер `run-2/*.bench-events.jsonl`, см. `benchmarks/baselines/v0.2.0-stage2/REPORT.md`); **0.5 acceptance script реализован** (Stage 3: 3.1–3.10 done; S3-REVIEW — BLOCKED; Stage 4: 4.1–4.6 done; S4-REVIEW — BLOCKED, live L3 не выполнялся из-за бюджета 9.7M/10M; Stage 5: 5.1–5.3 done; S5-REVIEW — L3 выполнен по ADR-013, verdict **FAIL**; Stage 6: 6.1–6.2 done, 6.3–6.5 не начаты; см. `benchmarks/reviews/stage-3/REPORT.md`, `benchmarks/reviews/stage-4/REPORT.md`, `benchmarks/reviews/stage-5/REPORT.md`, `docs/questions/S3-REVIEW.md`, `docs/questions/S4-REVIEW.md`, `docs/questions/S5-REVIEW.md`).
+Tag `v0.2.0-stage2` (merge `97863c2`, PR #1). **246 automated tests pass.**
 Актуальный план этапов: `docs/IMPLEMENTATION_PLAN.md` (single source of truth).
 Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Verified state
 
 - `npm install` ✅ · `npm run typecheck` (src + tests) ✅ · `npm run build` ✅
-- `npm test` → **243/243 passing** (node:test via `tsx --test tests/`)
+- `npm test` → **246/246 passing** (node:test via `tsx --test tests/`)
 - Live DeepSeek smoke test ✅ (tool round-trip, resume, cache hits, reasoning tokens)
 - Real-process integration tests ✅ (parallel sessions, lock conflict → exit 3,
   crash→resume, stop→resume, JSONL event log, headless env mode)
@@ -44,6 +44,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 | `src/progress/loop-detection.ts` | ✅ | Semantic Loop Detection (5.2): пять типов (identical, semantic similarity ≥ threshold, revisit unchanged file > max, A-B-A-B alternation в окне, search loop), `LoopDetectionResult`, trace `loop.detected`, wired в `Agent.run()` |
 | `src/progress/controller.ts` | ✅ | Next Action Controller (5.3): эскалация стратегий на stall/loop (switch_tool → narrow_scope → record_lesson → block_and_compact), блок косметического дрейфа параметров, остановка status `stalled` после 2 critical no-progress окон, wired в `Agent.run()` |
 | `src/intelligence/symbols.ts` | ✅ | Symbol Index (6.1): regex-индекс Rust (`struct/trait/impl/fn/mod/enum`) и TS (`function/class/interface/type/variable/enum`), `SymbolEntry` с dependencies/usedBy, `build/find/getDependencies/getDependents` |
+| `src/intelligence/deps.ts` | ✅ | Dependency Graph (6.2): рёбра файлов по TS import/export-from и Rust `mod`/`use` (`crate/self/super`), direct/transitive dependents с циклами, `impact` report + связь с RepoMap (`repoMap` hash/text) |
 | `src/tools/index.ts` + tools/* | ✅ | 9 tools incl. `update_task_state`, schema validation, path/symlink protection |
 | `src/provider/deepseek.ts` | ✅ | retry/backoff, timeout, abort, reasoning_content |
 | `src/usage/*` | ✅ | usage normalization, price schedules, cost ledger |
@@ -52,7 +53,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ missing
 
 ## Tests
 
-✅ **238 tests**: provider, agent, loop detection, hardening, permissions,
+✅ **246 tests**: provider, agent, loop detection, hardening, permissions,
 session-store+lock, tools, usage/budget (7) + budget fail-closed (9:
 `tests/budget.test.ts`) + trace (6: `tests/trace.test.ts`) + task-state
 (10: `tests/task-state.test.ts`) + scanner (6: `tests/scanner.test.ts`) +
@@ -61,7 +62,7 @@ repo-map (3: `tests/repo-map.test.ts`) + context-builder (8:
 compaction (17: `tests/compaction.test.ts`) + resume (6: `tests/resume.test.ts`) + diff-inspector (4: `tests/diff-inspector.test.ts`) + test-discovery (5: `tests/test-discovery.test.ts`) + test-runner (6: `tests/test-runner.test.ts`) + failure-classifier (8: `tests/failure-classifier.test.ts`) + completion-verifier (10: `tests/completion-verifier.test.ts`) + policy (6: `tests/policy.test.ts`) + progress-tracker (7:
 `tests/progress-tracker.test.ts`) + loop-detection (8:
 `tests/loop-detection.test.ts`) + next-action-controller (6:
-`tests/controller.test.ts`) + symbols (5: `tests/symbols.test.ts`) + 6 real-process
+`tests/controller.test.ts`) + symbols (5: `tests/symbols.test.ts`) + deps (3: `tests/deps.test.ts`) + 6 real-process
 integration tests
 (`tests/process/process.test.ts`) + 34 benchmark harness tests
 (`tests/benchmark.test.ts`, mock provider, no API key): schema/metrics/
@@ -91,7 +92,7 @@ benchmark single-writer lock (2: `tests/benchmark-lock.test.ts`).
 | Compaction test matrix (Stage 3.10) | ✅ done: 10 synthetic anchor sessions, reconciliation, forced hook (`benchmarks/compaction-recall/`) |
 | `src/quality` (Stage 4) | 🟡 4.1 done (diff-inspector); 4.2 done (test-discovery); 4.3 done (test-runner); 4.4 done (failure-classifier); 4.5 done (completion-verifier); 4.6 done (policy); S4-REVIEW BLOCKED (без live L3, бюджет 9.7M/10M) |
 | `src/progress` (Stage 5) | 🟡 5.1 done (progress tracker); 5.2 done (semantic loop detection); 5.3 done (next action controller); S5-REVIEW done — L3 verdict FAIL (targets/guards/veto, probes+wiring green; `benchmarks/reviews/stage-5/REPORT.md`) |
-| `src/intelligence`, LSP (Stage 6) | 🟡 6.1 done (`src/intelligence/symbols.ts`: regex Symbol Index Rust/TS, find/dependencies/dependents); 6.2–6.5 не начаты |
+| `src/intelligence`, LSP (Stage 6) | 🟡 6.1 done (`src/intelligence/symbols.ts`: regex Symbol Index Rust/TS, find/dependencies/dependents); 6.2 done (`src/intelligence/deps.ts`: граф импортов/модулей/use, транзитивный impact, связь с RepoMap); 6.3–6.5 не начаты |
 | `src/memory`, project cache (Stage 7) | ❌ not started |
 | Benchmark harness (phase 0.3) | ✅ harness done |
 | Benchmark baseline (phase 0.4) | 🟡 partial-final (2026-12-16): 18 прогонов (9×2) и `REPORT.md` есть, цифры сверены с `report.json`; blocked/не снято — `run-2/*.bench-events.jsonl` не сохранены (known issue #13), повтор запрещён бюджетом ≈9.7M/10M (см. `REPORT.md`, `docs/questions/0.4.md` Addendum 5–6) |
@@ -975,6 +976,42 @@ benchmark single-writer lock (2: `tests/benchmark-lock.test.ts`).
 
 #### Следующий шаг
 - Stage 6.2 Dependency Graph (`feat/stage6-deps`).
+
+### 6.2 Dependency Graph — done (2026-12-17)
+
+#### Что сделано
+- `src/intelligence/deps.ts`: `createDependencyGraph()` возвращает
+  `DependencyGraph { build, getDependencies, getDependents,
+  getTransitiveDependents, impact }`.
+- `build(input)` принимает путь workspace (через `scanWorkspace` 3.4) или
+  `WorkspaceInfo`, читает TS/JS (`import`/`export ... from`, side-effect и
+  dynamic import) и Rust (`mod`, `use` с `crate/self/super`, вложенные
+  `use`-деревья); относительные импорты и модули резолвятся в файлы
+  workspace (включая TS `.js`→`.ts` и `index.*`, Rust `foo.rs`/`foo/mod.rs`);
+  комментарии игнорируются, внешние пакеты пропускаются.
+- `getDependencies(file)` / `getDependents(file)` — прямые рёбра;
+  `getTransitiveDependents(files)` — обратное транзитивное замыкание с
+  защитой от циклов; `impact(files)` — `ImpactReport { changedFiles,
+  directDependents, transitiveDependents, affectedFiles, repoMap }`.
+- Связь с RepoMap: `build` строит `buildRepoMap(info)` и кладёт его в
+  snapshot/impact report (`hash`/`text`).
+- `tests/deps.test.ts`: 3 обязательных теста (`direct imports`,
+  `transitive dependents`, `impact report`), включая Rust `mod/use` и цикл.
+
+#### Тестирование
+- `npm test` → 246/246 pass.
+- `npm run typecheck` → зелёный; `npm run build` → зелёный.
+
+#### Live-прогон
+- Не выполнялся: не требуется для unit-приёмки 6.2; live-бенчмарк не
+  запускался, токены не расходовались.
+
+#### Открытые вопросы / блокеры
+- Нет. Как и `SymbolIndex`, `DependencyGraph` пока библиотечный: подключение
+  к `Agent.run()`/trace — потребители 6.3–6.5 и Stage 6 Review.
+
+#### Следующий шаг
+- Stage 6.3 Test-to-Source Map (`feat/stage6-test-map`).
 
 ## Known issues
 
