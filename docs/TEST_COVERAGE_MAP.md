@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 178 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 183 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -299,6 +299,17 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 178 tot
   в 3.2–3.10), ablation flag off/on (механика Stage Review),
   числовые пороги будущих стадий без соответствующих метрик (`<=threshold`,
   `<=budget` дают FAIL, пока данных нет).
+
+## tests/test-discovery.test.ts (5 tests)
+- Тестируемые src-модули: `src/quality/test-discovery.ts`.
+- Защищённое поведение: детект Cargo workspace (`cargo test -p <package>`
+  по members), `node:test` по `package.json` (`tsx --test`), vitest/jest по
+  зависимостям, `pytest` и `go test ./...`; список тестовых файлов и маппинг
+  `changedFiles` → релевантные тесты (сам тест и совпадение по stem);
+  discovery ничего не запускает.
+- Не защищено: сложные монорепозитории (workspace glob с `exclude`,
+  pnpm/yarn workspaces), наследование Cargo `workspace = true`, реальный
+  запуск команд (это 4.3).
 
 ## tests/runtime/hardening.test.ts — см. выше.
 

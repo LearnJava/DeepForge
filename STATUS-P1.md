@@ -3,7 +3,6 @@
 > Task source сессии S2: `STATUS-P1.md`. Указатели на задачи в `*-TASKS.md` (первая строка = следующая задача). Удалить строку указателя, когда задача закрыта (PR слит в `main`).
 > Порядок — по `docs/IMPLEMENTATION_PLAN.md` раздел 13.
 
-STAGE4-TASKS.md:29
 STAGE4-TASKS.md:39
 STAGE4-TASKS.md:50
 STAGE4-TASKS.md:61
