@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 156 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 162 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -198,6 +198,28 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 156 tot
   последние 20 сообщений, forced compaction hook (3.10); реальная
   регенерация L5 моделью (сейчас детерминированная выжимка TaskState).
 
+## tests/resume.test.ts (6 tests)
+- Тестируемые src-модули: `src/context/resume.ts` (`buildResumeContext`,
+  `detectPlanMismatch`, `markUnconfirmedIntents`, `hashIntentArgs`),
+  `src/storage/session-store.ts` (`mutatingToolUsed`, `pendingIntents`),
+  `src/runtime/agent.ts` (resume wiring, write-ahead `tool.intent`,
+  ruled-out read guard).
+- Защищённое поведение: kill на 50% → resume без повторного чтения (ContextPack
+  из TaskState+Evidence первым user-сообщением после system, файл из
+  inspectedFiles в контексте, read_file не вызывается повторно);
+  `mutatingToolUsed` персистится, `tool.intent` пишется до исполнения и
+  переводится в `finished`, старые state-файлы получают дефолты
+  `false`/`[]`; started-без-finished intent при resume не повторяется
+  автоматически, помечается `unconfirmed` и попадает в user-сообщение о
+  неподтверждённых сайд-эффектах; расхождение `nextAction` с планом пишет
+  `resume.mismatch`; ruled-out файл с неизменённым hash не перечитывается
+  (возвращает finding), а изменённый — читается заново.
+- Не защищено: реальный SIGKILL посреди многошагового non-read вызова (сценарий
+  воспроизведён через сохранённый RuntimeState + transcript); одновременные
+  resume двух процессов (lock остаётся на уровне сессии); автоматическое
+  сопоставление свободного текста `nextAction` с планом сверх подстрочного
+  совпадения.
+
 ## tests/process/process.test.ts (6 tests)
 - Тестируемые src-модули: `cli.ts`, `sdk.ts` (`spawnDeepforge`),
   `session-lock.ts` — через реальные дочерние процессы и mock HTTP-сервер.
@@ -268,6 +290,5 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 156 tot
   маркера — известный bug (план 3.8).
 - `checkBudget` fail-closed покрыт в `tests/budget.test.ts` (3.2).
 - Loop detection: только идентичные call+result; семантика — Stage 5.
-- `mutatingToolUsed` не персистится в RuntimeState (план 3.9).
 - `git_status`/`git_diff` без тестов; cli/repl ком-анды кроме headless
   не покрыты процессными тестами.
