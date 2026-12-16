@@ -1,62 +1,21 @@
-# Roadmap
+# DeepForge — Roadmap (обзор)
+Единственный источник последовательности: docs/IMPLEMENTATION_PLAN.md.
+Этот файл — краткая карта, не отдельная дорожная карта.
 
-## M0 — Foundation ✅
-- [x] Repository structure and architecture baseline
-- [x] TypeScript strict-mode setup
-- [x] Environment/config loader (+ `.deepforge/config.json`)
-- [x] OpenAI-compatible provider adapter (retry, abort, reasoning_content)
-- [x] Session JSONL persistence (+ runtime state, lock, snapshots)
-- [x] Usage and cost ledger (+ price schedules, budget enforcement)
-- [x] Tool registry with centralized permission gate (8 tools)
+## Готово
+- Stage 0–1: фундамент, single-agent runtime (61 тест)
+- Stage 2: process-per-session, сессии/lock/resume/SDK (67 тестов) — тег v0.2.0-stage2
 
-## M1 — Reliable single-agent runtime ✅ (Stage 1 + 1.5)
-- [x] Agent loop with tool-call round trips
-- [x] Tool schema validation and robust malformed-call handling
-- [x] Approval UI in terminal (allow/session/deny)
-- [x] Cancellation, retry policy, turn and budget limits
-- [x] Mock-provider integration tests (61 tests)
-- [x] Interactive REPL with slash commands
-- [x] Live DeepSeek smoke test verified
-- [ ] Structured compaction (Stage 4)
+## Впереди (порядок фиксирован)
+- Фаза 0: baseline, документация, benchmark harness, acceptance
+- Stage 3: Context & Task State Engine — непрерывность
+- Stage 4: Quality & Completion Engine — доказуемость
+- Stage 5: Progress Control & Recovery — прогресс
+- Stage 6: Project & Tool Intelligence — понимание проекта
+- Stage 7: Memory, Cache & Cost Optimization — экономика
+- Фаза F: финальный бенчмарк, релиз v0.3.0
 
-## M1.5 — Process-per-session ✅ (Stage 2)
-- [x] `run --session <id>`, `resume <id>`
-- [x] Session lockfile: PID liveness, ownership token, atomic stale recovery, exit 3 on conflict
-- [x] Independent budgets/permissions/history per session (verified by real-process tests)
-- [x] Headless env contract + stable exit codes (docs/PROCESS_CONTROL.md)
-- [x] `spawnDeepforge()` SDK for supervisors (AgentForge), stop/escalation, JSONL event log
-- [x] Crash → resume and stop → resume verified with real child processes
-
-## M2 — Safe editing
-- [ ] Unified diff preview and patch application
-- [ ] Atomic file writes and backup policy
-- [ ] Shell allowlist and process-group termination
-- [ ] Git diff and changed-file summary
-- [ ] Task completion verifier
-
-## M3 — Cost/context intelligence
-- [ ] Provider-specific usage normalization
-- [ ] Versioned price schedules
-- [ ] Cache hit/miss dashboard in CLI
-- [ ] Stable prompt-prefix tests
-- [ ] Structured compaction
-- [ ] Repository map and ignore rules
-
-## M4 — Project intelligence
-- [ ] Rust Analyzer LSP adapter
-- [ ] Symbol/dependency map
-- [ ] Test discovery
-- [ ] Retrieval with evidence and token budget
-
-## M5 — Multi-agent
-- [ ] Planner/researcher/builder/reviewer/debugger
-- [ ] Read-only parallel research
-- [ ] Single-writer policy
-- [ ] Git worktree isolation
-- [ ] Adaptive model router
-
-## M6 — Ecosystem
-- [ ] MCP client
-- [ ] Plugin API
-- [ ] Alternative provider adapters
-- [ ] Reproducible benchmark suite
+## Вне текущей дорожной карты
+- Multi-agent — deferred (ADR-007)
+- AgentForge — не подключать (ADR-007); spawnDeepforge() SDK остаётся generic-контрактом
+- Ранний кэш/LSP — не раньше своих этапов (ADR-012)

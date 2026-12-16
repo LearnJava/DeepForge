@@ -1,0 +1,119 @@
+# DeepForge — Test Coverage Map
+
+Назначение: какое поведение защищено от регрессий, какое нет. Основа для
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 67 total.
+
+## tests/helpers.ts
+- Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
+  (mock provider со снапшотами сообщений), `makeAgent()`, `fakeTool()`,
+  `textResult()`, `toolCallResult()`.
+
+## tests/provider/deepseek.test.ts (9 tests)
+- Тестируемые src-модули: `src/provider/deepseek.ts` (`DeepSeekProvider`,
+  `toApiMessage`, `ProviderError`).
+- Защищённое поведение: сериализация tool_calls (type:function envelope),
+  reasoning_content round-trip (только assistant), парсинг tool_calls/
+  reasoning_content/usage/finish_reason из ответа, retry на 429, отсутствие
+  retry на 400, отказ после max retries на 500, malformed JSON, ответ без
+  assistant-сообщения.
+- Не защищено: таймаут запроса, AbortSignal-отмена внутри provider,
+  streaming (не реализован), malformed tool_call arguments от провайдера,
+  сетевые ошибки (DNS/connection reset) отдельно от 5xx.
+
+## tests/runtime/agent.test.ts (10 tests)
+- Тестируемые src-модули: `src/runtime/agent.ts` (`Agent.run`).
+- Защищённое поведение: completed по финальному тексту; tool-call round-trip
+  (tool-сообщение с tool_call_id в следующем запросе); unknown tool → error
+  tool message; invalid JSON args; schema-валидация аргументов; несколько
+  tool_calls за ход → по tool-сообщению на каждый; maxTurns →
+  max_turns_reached; provider failure → failed; deny через askUser →
+  продолжение.
+- Не защищено: **`enforceHistoryLimit`** (компактизация истории, включая
+  тихую ветку `chosen<0` без маркера); **`checkBudget`** при absent
+  costEstimator и `usage ?? 0`; onEvent-хук (эмитится, но не ассертится);
+  verification snapshot (git diff в ответе); awaiting_approval;
+  maxToolCallsPerTurn overflow-ветка.
+
+## tests/runtime/hardening.test.ts (5 tests)
+- Тестируемые src-модули: `agent.ts`, `session-store.ts` (`RuntimeState`).
+- Защищённое поведение: corrupt `.state.json` → fail-safe stop без запроса к
+  модели и без перезаписи файла; накопление budget totals через resume;
+  накопление repeat counters через resume; reacquire lock после release;
+  сохранение финального статуса.
+- Не защищено: corrupt `.state.json` при отсутствующем файле vs schema-invalid
+  (частично в store-тестах); atomicity snapshot-записи под нагрузкой.
+
+## tests/runtime/loop-detection.test.ts (4 tests)
+- Тестируемые src-модули: `agent.ts` (repeat-call детектор).
+- Защищённое поведение: блокировка идентичных вызовов с идентичным результатом
+  после лимита; персистентность счётчика через resume; сброс счётчика при
+  изменившемся результате; независимость счётчиков между сессиями.
+- Не защищено: **семантическое сходство вызовов** (другие аргументы, тот же
+  эффект); чередование A-B-A-B; поисковые циклы; параметры с косметическим
+  дрейфом — всё это Stage 5.
+
+## tests/runtime/permissions.test.ts (7 tests)
+- Тестируемые src-модули: `src/runtime/permissions.ts` (`PermissionGate`).
+- Защищённое поведение: дефолтные политики по категориям; deny/allow;
+  session-grant; per-tool override > category; `categoryFor` эскалация.
+- Не защищено: не-TTY auto-deny в `askApproval` (cli.ts); `--yes`/DEEPFORGE_YES
+  авто-allow; session-grant персистентность между процессами (сейчас in-memory).
+
+## tests/storage/session-store.test.ts (8 tests)
+- Тестируемые src-модули: `session-store.ts`, `session-lock.ts`.
+- Защищённое поведение: append+read round-trip; corrupt JSONL lines
+  пропускаются; RuntimeState персистится между store-инстансами;
+  missing vs corrupt различение; session-id traversal отклоняется; lock
+  блокирует повторный acquire; stale lock от мёртвого PID восстанавливается;
+  usage/status события.
+- Не защищено: lock race между двумя реальными процессами в unit-слое
+  (покрыто `tests/process/`); повреждённый lock-файл (corrupt JSON);
+  EPERM-ветка pidAlive; release чужого lock (token mismatch).
+
+## tests/tools/tools.test.ts (12 tests)
+- Тестируемые src-модули: `tools/index.ts`, `fs-tools.ts`, `write-tools.ts`,
+  `command-tools.ts`, `paths.ts`, `schema.ts`.
+- Защищённое поведение: list_files (игнор node_modules); read_file ranges;
+  отказ на `.env`; search_text с file:line; path traversal/absolute path
+  отклоняются; write_file создаёт parents; apply_patch old_text→new_text и
+  отказ при отсутствии; run_command exit codes; classifyCommand
+  destructive/network; schema-валидатор; isSensitivePath.
+- Не защищено: `git_status`/`git_diff` (нет тестов); preview/backup write_file;
+  timeout и output cap run_command; symlink-эскейп через realpath;
+  truncation tool output; classifyCommand edge-cases.
+
+## tests/usage/budget.test.ts (7 tests)
+- Тестируемые src-модули: `usage/cost-ledger.ts`, `usage/report.ts`,
+  `agent.ts` (budget path).
+- Защищённое поведение: estimateCost uncached/cached/output split;
+  undefined без price/tokens; maxCostUsd останавливает до следующего
+  запроса; maxTotalTokens; maxRequests; summarizeUsage агрегация;
+  cost unavailable без прайс-листа.
+- Не защищено: **`checkBudget`** — costEstimator absent трактовка,
+  `usage ?? 0` при отсутствующем provider usage; `requestsWithoutCostEstimate`;
+  USD-бюджет без прайса (fail-open сейчас — Stage 3.2); maxRequests через env.
+
+## tests/process/process.test.ts (6 tests)
+- Тестируемые src-модули: `cli.ts`, `sdk.ts` (`spawnDeepforge`),
+  `session-lock.ts` — через реальные дочерние процессы и mock HTTP-сервер.
+- Защищённое поведение: два параллельных процесса/две сессии/два workspace
+  изолированы; второй процесс на тот же session id → exit 3; SIGKILL mid-run
+  → stale lock recovery → resume завершается; `stop()` → процесс
+  завершается, сессия resume-ится; JSONL event log (session_started,
+  task_started, tool_activity, task_completed, session_finished);
+  headless env-режим (DEEPFORGE_TASK без CLI-аргументов).
+- Не защищено: SIGINT-graceful path на POSIX (здесь Windows);
+  одновременный stale-recovery двух процессов; PID-reuse сценарий;
+  stdout/stderr содержимое детально (только exit codes и файлы).
+
+## tests/runtime/hardening.test.ts — см. выше.
+
+## Сводные пробелы (для Stage 3+)
+- `enforceHistoryLimit`: нет тестов вообще; тихая ветка `chosen<0` без
+  маркера — известный bug (план 3.8).
+- `checkBudget`: costEstimator absent и `usage ?? 0` — fail-open,
+  USD без прайса = иллюзия защиты (план 3.2, ADR-008).
+- Loop detection: только идентичные call+result; семантика — Stage 5.
+- `mutatingToolUsed` не персистится в RuntimeState (план 3.9).
+- `git_status`/`git_diff` без тестов; cli/repl ком-анды кроме headless
+  не покрыты процессными тестами.

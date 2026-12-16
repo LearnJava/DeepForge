@@ -7,9 +7,9 @@ usage/cost accounting, and task verification. One process = one session.
 
 ## Status
 
-`0.1.0-dev` — Stage 1 (reliable single-agent runtime) complete and verified
-against the live DeepSeek API. 61 automated tests pass. See
-`docs/IMPLEMENTATION_STATUS.md` for the honest feature matrix.
+`0.2.0-stage2` — Stage 2 (process-per-session) complete. 67 automated tests
+pass. See `docs/IMPLEMENTATION_PLAN.md` (single source of truth) and
+`docs/IMPLEMENTATION_STATUS.md`.
 
 ## Requirements
 
@@ -95,8 +95,9 @@ DEEPFORGE_PRICE_SCHEDULE   # JSON file with per-model USD prices
 ```bash
 npm run dev        # tsx, no build needed
 npm run typecheck  # src + tests
-npm test           # 61 tests, no API key required
+npm test           # 67 tests, no API key required
 ```
 
-See `docs/SPECIFICATION.md`, `docs/ROADMAP.md`, `docs/DECISIONS.md`,
-`docs/IMPLEMENTATION_STATUS.md`.
+See `docs/SPECIFICATION.md`, `docs/IMPLEMENTATION_PLAN.md`,
+`docs/ROADMAP.md`, `docs/DECISIONS.md`, `docs/IMPLEMENTATION_STATUS.md`,
+`docs/ACCEPTANCE.md`.

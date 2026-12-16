@@ -2,6 +2,7 @@
 
 Version: 0.1  
 Status: Approved architecture baseline / implementation in progress  
+Descriptive specification. For implementation sequencing, see IMPLEMENTATION_PLAN.md.  
 Primary target: DeepSeek API  
 Runtime: Node.js 20+, TypeScript, ESM  
 Initial interface: CLI  
@@ -274,6 +275,9 @@ not builder summaries.
 
 ## 13. Multi-agent orchestration (phase 3)
 
+> **Deferred — ADR-007.** Multi-agent is out of the current roadmap; this
+> section is kept as descriptive design intent, not a commitment.
+
 Roles:
 - Orchestrator: task decomposition, coordination, final report.
 - Researcher: read-only repository investigation.
@@ -369,7 +373,7 @@ M1: single-agent loop and safe read tools.
 M2: approvals, write/command tools, recovery and tests.
 M3: context engine, cache diagnostics, repository map.
 M4: quality verification and benchmark harness.
-M5: model router and multi-agent roles.
+M5: model router and multi-agent roles (deferred — ADR-007).
 M6: MCP/LSP integration and plugin API.
 
 ## 19. Open decisions
