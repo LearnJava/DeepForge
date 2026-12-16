@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseTask, loadAllTasks, type BenchmarkTask } from "../src/benchmark/task-schema.js";
-import { prepareWorkspace, runAcceptanceCheck, runBenchmarkTask } from "../src/benchmark/runner.js";
+import { prepareWorkspace, runAcceptanceCheck, runBenchmarkTask, resolveCloneUrl } from "../src/benchmark/runner.js";
 import { computeMetrics } from "../src/benchmark/metrics.js";
 import { buildReport, writeReport } from "../src/benchmark/report.js";
 import { ScriptedProvider, textResult, tempWorkspace } from "./helpers.js";
@@ -189,6 +189,45 @@ test("reReadRatio from synthetic pre/post transcript", async () => {
   });
   // Post-boundary read_file calls: a.ts (was read pre) + c.ts (new) -> 1/2 = 0.5
   assert.equal(m.reReadRatio, 0.5);
+});
+
+test("resolves local fixture path", async () => {
+  const ws = await fs.mkdtemp(path.join(os.tmpdir(), "deepforge-fixture-"));
+  const prepared = await prepareWorkspace(small01, ws, REPO_ROOT);
+  assert.equal(prepared.isFixture, true);
+  assert.ok(prepared.headCommit.length === 40);
+});
+
+test("normalizes github.com/owner/repo to https clone url", () => {
+  assert.equal(resolveCloneUrl("github.com/spf13/cobra"), "https://github.com/spf13/cobra.git");
+  assert.equal(resolveCloneUrl("gitlab.com/group/proj"), "https://gitlab.com/group/proj.git");
+  assert.equal(resolveCloneUrl("bitbucket.org/ws/repo"), "https://bitbucket.org/ws/repo.git");
+});
+
+test("normalizes owner/repo to github https clone url", () => {
+  assert.equal(resolveCloneUrl("spf13/cobra"), "https://github.com/spf13/cobra.git");
+});
+
+test("keeps full https url as-is", () => {
+  assert.equal(resolveCloneUrl("https://example.com/x/y.git"), "https://example.com/x/y.git");
+  assert.equal(resolveCloneUrl("http://example.com/x/y"), "http://example.com/x/y");
+});
+
+test("keeps git@ ssh url as-is", () => {
+  assert.equal(resolveCloneUrl("git@github.com:spf13/cobra.git"), "git@github.com:spf13/cobra.git");
+  assert.equal(resolveCloneUrl("ssh://git@example.com/x/y"), "ssh://git@example.com/x/y");
+});
+
+test("does not duplicate host", () => {
+  // Regression: runner used to build https://github.com/github.com/spf13/cobra.git
+  assert.equal(resolveCloneUrl("github.com/spf13/cobra"), "https://github.com/spf13/cobra.git");
+  assert.ok(!resolveCloneUrl("github.com/spf13/cobra")!.includes("github.com/github.com"));
+});
+
+test("returns null for invalid repository spec", () => {
+  assert.equal(resolveCloneUrl("just-a-name"), null);
+  assert.equal(resolveCloneUrl("a/b/c/d"), null);
+  assert.equal(resolveCloneUrl(""), null);
 });
 
 test("runner writes JSON and MD with mock provider", async () => {
