@@ -10,7 +10,8 @@ import { parseTask, loadAllTasks, type BenchmarkTask } from "../src/benchmark/ta
 import { prepareWorkspace, runAcceptanceCheck, runBenchmarkTask } from "../src/benchmark/runner.js";
 import { computeMetrics } from "../src/benchmark/metrics.js";
 import { buildReport, writeReport } from "../src/benchmark/report.js";
-import { ScriptedProvider, textResult, tempWorkspace } from "./helpers.js";
+import { ScriptedProvider, textResult, tempWorkspace, toolCallResult } from "./helpers.js";
+import type { ProviderLike } from "../src/runtime/agent.js";
 
 const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
@@ -25,8 +26,8 @@ const small01: BenchmarkTask = {
   startingCommit: "HEAD",
   prompt: "fix range()",
   acceptanceChecks: [
-    { id: "range-tests", type: "test-passes", description: "range tests", params: { command: "npx tsx --test tests/range.test.ts" } },
-    { id: "inclusive", type: "file-contains", description: "<= present", params: { path: "src/range.ts", contains: "<=" } }
+    { id: "range-tests", type: "test-passes", role: "proof", description: "range tests", params: { command: "npx tsx --test tests/range.test.ts" } },
+    { id: "inclusive", type: "file-contains", role: "proof", description: "<= present", params: { path: "src/range.ts", contains: "<=" } }
   ],
   timeoutMs: 300_000,
   tags: []
@@ -191,6 +192,197 @@ test("reReadRatio from synthetic pre/post transcript", async () => {
   assert.equal(m.reReadRatio, 0.5);
 });
 
+// --- 0.3.1 harness-correctness tests -------------------------------------
+
+/** Fake CLI entry for subprocess-mode tests: records cwd, exits 0, no session. */
+async function writeFakeCli(dir: string): Promise<string> {
+  const p = path.join(dir, "fake-cli.cjs");
+  await fs.writeFile(p, [
+    'const fs = require("fs");',
+    'if (process.env.FAKE_CWD) fs.writeFileSync(process.env.FAKE_CWD, process.cwd());',
+    "process.exit(0);",
+    ""
+  ].join("\n"), "utf8");
+  return p;
+}
+
+/** Non-vacuous probe task: the only proof check fails pre-run by design. */
+function probeTask(id: string): BenchmarkTask {
+  return {
+    id, difficulty: "small",
+    description: "harness probe",
+    repository: "benchmarks/fixtures/sample-ts-project",
+    startingCommit: "HEAD",
+    prompt: "do nothing",
+    acceptanceChecks: [
+      { id: "missing-proof", type: "file-exists", role: "proof", description: "never exists", params: { path: "definitely-missing.txt" } }
+    ],
+    timeoutMs: 30_000,
+    tags: []
+  };
+}
+
+test("uses repoRoot as child cwd regardless of dist presence", async () => {
+  const dir = await tempWorkspace();
+  const cliEntry = await writeFakeCli(dir);
+  const cwdMarker = path.join(dir, "cwd.txt");
+  await runBenchmarkTask(probeTask("cwd-probe"), {
+    mode: "subprocess",
+    cliEntry,
+    env: { FAKE_CWD: cwdMarker },
+    install: false,
+    repoRoot: REPO_ROOT,
+    log: () => {}
+  });
+  const cwd = await fs.readFile(cwdMarker, "utf8");
+  assert.equal(path.resolve(cwd), path.resolve(REPO_ROOT), `child cwd ${cwd} != repoRoot ${REPO_ROOT}`);
+});
+
+test("marks run as error when no session artifacts exist", async () => {
+  const dir = await tempWorkspace();
+  const cliEntry = await writeFakeCli(dir);
+  const result = await runBenchmarkTask(probeTask("no-artifacts"), {
+    mode: "subprocess",
+    cliEntry,
+    install: false,
+    repoRoot: REPO_ROOT,
+    log: () => {}
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.status, "error");
+  assert.match(result.error ?? "", /no agent activity/);
+});
+
+test("marks run as error when provider requests are zero", async () => {
+  const failingProvider: ProviderLike = {
+    complete: async () => { throw new Error("provider down"); }
+  };
+  const result = await runBenchmarkTask(probeTask("zero-requests"), {
+    mode: "inprocess",
+    provider: failingProvider,
+    install: false,
+    repoRoot: REPO_ROOT,
+    log: () => {}
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.status, "error");
+  assert.match(result.error ?? "", /no agent activity: zero provider requests/);
+});
+
+test("rejects vacuous task when all proof checks pass pre-run", async () => {
+  const provider = new ScriptedProvider([textResult("done")]);
+  const task: BenchmarkTask = {
+    ...probeTask("vacuous"),
+    acceptanceChecks: [
+      { id: "exists-proof", type: "file-exists", role: "proof", description: "range.ts exists", params: { path: "src/range.ts" } }
+    ]
+  };
+  const result = await runBenchmarkTask(task, {
+    mode: "inprocess", provider, install: false, repoRoot: REPO_ROOT, log: () => {}
+  });
+  assert.equal(result.status, "invalid_task");
+  assert.equal(result.success, false);
+  assert.match(result.error ?? "", /vacuous task/);
+  assert.equal(provider.requests.length, 0, "agent must not run on invalid task");
+});
+
+test("treats guard checks as non-regression not proof", async () => {
+  const provider = new ScriptedProvider([
+    toolCallResult([
+      { id: "w1", name: "write_file", arguments: JSON.stringify({ path: "agent-made.txt", content: "x" }) },
+      { id: "w2", name: "write_file", arguments: JSON.stringify({ path: "src/range.ts", content: "// broken" }) }
+    ]),
+    textResult("done")
+  ]);
+  const task: BenchmarkTask = {
+    ...probeTask("guard-regression"),
+    acceptanceChecks: [
+      { id: "made", type: "file-exists", role: "proof", description: "agent creates file", params: { path: "agent-made.txt" } },
+      { id: "range-intact", type: "file-contains", role: "guard", description: "range.ts keeps signature", params: { path: "src/range.ts", contains: "export function range" } }
+    ]
+  };
+  const result = await runBenchmarkTask(task, {
+    mode: "inprocess", provider, install: false, repoRoot: REPO_ROOT, log: () => {}
+  });
+  assert.equal(result.success, true, "guard failure must not block success");
+  assert.equal(result.metrics.regression, true, "guard pre-pass → post-fail is regression");
+});
+
+test("manual-gated task never auto-succeeds", async () => {
+  const provider = new ScriptedProvider([textResult("all done, trust me")]);
+  const task: BenchmarkTask = {
+    ...probeTask("manual-gated"),
+    acceptanceChecks: [
+      { id: "human", type: "manual", role: "proof", description: "human verifies", params: { note: "n" } }
+    ]
+  };
+  const result = await runBenchmarkTask(task, {
+    mode: "inprocess", provider, install: false, repoRoot: REPO_ROOT, log: () => {}
+  });
+  assert.equal(result.pendingManual, true);
+  assert.equal(result.success, false);
+});
+
+const INJECT_TO = path.join("tests", "median.verify.test.ts");
+const INJECT_FROM = "benchmarks/fixtures/verify/median.verify.test.ts";
+
+function injectProbeTask(id: string): BenchmarkTask {
+  return {
+    ...probeTask(id),
+    acceptanceChecks: [
+      {
+        id: "verify-test", type: "test-passes", role: "proof",
+        description: "injected verify file check",
+        params: {
+          command: 'node -e "process.exit(0)"',
+          injectFiles: [{ from: INJECT_FROM, to: INJECT_TO }]
+        }
+      },
+      { id: "missing-proof", type: "file-exists", role: "proof", description: "never exists", params: { path: "definitely-missing.txt" } }
+    ]
+  };
+}
+
+test("injects verify files for pre-run and cleans up before agent", async () => {
+  const before = new Set(await fs.readdir(os.tmpdir()));
+  let existedDuringAgent = false;
+  const provider: ProviderLike = {
+    complete: async () => {
+      // The agent is running — only the workspace created by THIS run is new.
+      const entries = await fs.readdir(os.tmpdir());
+      for (const d of entries.filter(d => d.startsWith("deepforge-bench-inject-probe-") && !before.has(d))) {
+        const p = path.join(os.tmpdir(), d, INJECT_TO);
+        if (await fs.stat(p).then(() => true).catch(() => false)) existedDuringAgent = true;
+      }
+      return textResult("done");
+    }
+  };
+  const result = await runBenchmarkTask(injectProbeTask("inject-probe"), {
+    mode: "inprocess", provider, install: false, repoRoot: REPO_ROOT, log: () => {}
+  });
+  assert.equal(existedDuringAgent, false, "injected verify file must be cleaned before agent run");
+  const verifyCheck = result.postChecks.find(c => c.id === "verify-test");
+  assert.equal(verifyCheck?.passed, true, "verify file re-injected for post-run check");
+  const preVerify = result.preChecks.find(c => c.id === "verify-test");
+  assert.equal(preVerify?.passed, true, "verify file injected for pre-run check");
+});
+
+test("computes patch before post-run injection", async () => {
+  const provider = new ScriptedProvider([
+    toolCallResult([
+      { id: "w1", name: "write_file", arguments: JSON.stringify({ path: "agent-change.txt", content: "x" }) }
+    ]),
+    textResult("done")
+  ]);
+  const result = await runBenchmarkTask(injectProbeTask("patch-probe"), {
+    mode: "inprocess", provider, install: false, repoRoot: REPO_ROOT, log: () => {}
+  });
+  assert.ok(result.diffPath, "diffPath must be recorded");
+  const patch = await fs.readFile(result.diffPath!, "utf8");
+  assert.match(patch, /agent-change\.txt/, "agent changes must appear in patch");
+  assert.ok(!patch.includes("median.verify.test.ts"), "injected verify file must not appear in agent patch");
+});
+
 test("runner writes JSON and MD with mock provider", async () => {
   const ws = await fs.mkdtemp(path.join(os.tmpdir(), "deepforge-run-"));
   const resultsDir = path.join(ws, "results");
@@ -202,7 +394,8 @@ test("runner writes JSON and MD with mock provider", async () => {
     startingCommit: "HEAD",
     prompt: "do nothing, just reply",
     acceptanceChecks: [
-      { id: "exists", type: "file-exists", description: "range.ts exists", params: { path: "src/range.ts" } }
+      { id: "exists", type: "file-exists", role: "proof", description: "range.ts exists", params: { path: "src/range.ts" } },
+      { id: "missing", type: "file-exists", role: "proof", description: "never exists (non-vacuous)", params: { path: "nope.txt" } }
     ],
     timeoutMs: 60_000,
     tags: []
@@ -214,15 +407,16 @@ test("runner writes JSON and MD with mock provider", async () => {
     repoRoot: REPO_ROOT,
     log: () => {}
   });
-  assert.equal(result.metrics.success !== undefined, true);
-  assert.ok(result.postChecks.every(c => c.passed === true || c.passed === null));
+  assert.equal(result.status, "completed");
+  assert.equal(result.postChecks.find(c => c.id === "exists")?.passed, true);
+  assert.equal(result.postChecks.find(c => c.id === "missing")?.passed, false);
 
   const report = buildReport("test-tag", [result]);
   const { jsonPath, mdPath } = await writeReport(report, resultsDir);
   const json = JSON.parse(await fs.readFile(jsonPath, "utf8")) as { tag: string; results: { taskId: string; metrics: { success: boolean } }[] };
   assert.equal(json.tag, "test-tag");
   assert.equal(json.results[0]!.taskId, "mock-task");
-  assert.equal(json.results[0]!.metrics.success, true);
+  assert.equal(json.results[0]!.metrics.success, false, "missing proof fails → success false");
   const md = await fs.readFile(mdPath, "utf8");
   assert.match(md, /mock-task/);
 });
