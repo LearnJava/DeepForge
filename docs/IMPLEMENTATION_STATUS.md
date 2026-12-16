@@ -82,3 +82,12 @@ Fixed during 0.3.1/0.4-prep (not known issues): clone-URL host duplication
 (`resolveCloneUrl()`), child cwd vs tsx-entry (`cwd: repoRoot`), vacuous
 acceptance checks on hard tasks (proof/guard roles + non-vacuity invariant),
 no-activity runs counted as success (activity invariant → `status:"error"`).
+
+Fixed during 0.3.2 (not known issues): metrics extractor ignored the flat
+`tool_calls` transcript format (filesRead/filesModified/testRuns/reReadRatio
+were always 0; golden test on a real artifact now guards it); git/check/agent
+command timeouts too small for external repos (BENCH_GIT_TIMEOUT_MS,
+params.timeoutMs, DEEPFORGE_MAX_COMMAND_SECONDS); workspace-prep failure
+killed the whole suite (per-task error result, report always written);
+agent patch and hard-task transcripts were not persisted as evidence;
+kill-resume `wait()` race after `kill()` (exit listener attached at spawn).
