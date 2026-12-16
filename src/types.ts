@@ -83,6 +83,17 @@ export interface Budget {
   maxCostUsd?: number;
   maxTotalTokens?: number;
   maxRequests?: number;
+  /** Refuse a USD limit without a usable price schedule (doctor, default true). */
+  requirePriceForUsd?: boolean;
+}
+
+/** Budget snapshot for one session. Unknown cost is null, never 0 (ADR-008). */
+export interface BudgetReport {
+  requestsUsed: number;
+  tokensUsed: number;
+  costUsd: number | null;
+  costTracking: "known" | "unknown";
+  warnings: string[];
 }
 
 export type ApprovalAnswer = "allow" | "session" | "deny";

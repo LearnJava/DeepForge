@@ -1,7 +1,7 @@
 # DeepForge — Test Coverage Map
 
 Назначение: какое поведение защищено от регрессий, какое нет. Основа для
-baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 112 total.
+baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 121 total.
 
 ## tests/helpers.ts
 - Не тестовый файл — инфраструктура: `tempWorkspace()`, `ScriptedProvider`
@@ -89,9 +89,26 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 112 tot
   undefined без price/tokens; maxCostUsd останавливает до следующего
   запроса; maxTotalTokens; maxRequests; summarizeUsage агрегация;
   cost unavailable без прайс-листа.
-- Не защищено: **`checkBudget`** — costEstimator absent трактовка,
-  `usage ?? 0` при отсутствующем provider usage; `requestsWithoutCostEstimate`;
-  USD-бюджет без прайса (fail-open сейчас — Stage 3.2); maxRequests через env.
+- Не защищено: price schedule с несколькими моделями/датами; live-прайс.
+
+## tests/budget.test.ts (9 tests)
+- Тестируемые src-модули: `src/runtime/agent.ts` (`getBudgetReport`,
+  budget accounting, trace `budget.cost_unknown`/`budget.exceeded`),
+  `src/config.ts` (`DEEPFORGE_BUDGET_REQUESTS`,
+  `DEEPFORGE_REQUIRE_PRICE_FOR_USD`), `src/cli.ts` (doctor),
+  `src/storage/session-store.ts` (персистентность totals).
+- Защищённое поведение: без costEstimator стоимость = unknown (`costUsd: null`,
+  `costTracking: "unknown"`, `costUnknown` в `.state.json`,
+  `requestsWithoutCostEstimate++`); unknown cost не сравнивается с 0;
+  token- и request-лимиты работают при unknown cost; `doctor` падает (exit 2)
+  на USD-бюджете без прайса; явный opt-out даёт warning + exit 0;
+  отсутствующий `usage` провайдера = unknown (запрос посчитан, estimator не
+  вызывается, трейс `budget.cost_unknown` `missing_usage`); старый
+  `.deepforge/config.json` читается (новые env опциональны, дефолты
+  `requirePriceForUsd=true`, `maxRequests` отсутствует); форма
+  `getBudgetReport()` и unknown cost в отчёте; `budget.exceeded` в трейсе.
+- Не защищено: live-провайдер; opt-out warning в `runAgent` (только trace);
+  runner-нейтрализатор бюджетов (known issue #12).
 
 ## tests/process/process.test.ts (6 tests)
 - Тестируемые src-модули: `cli.ts`, `sdk.ts` (`spawnDeepforge`),
@@ -161,8 +178,7 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 112 tot
 ## Сводные пробелы (для Stage 3+)
 - `enforceHistoryLimit`: нет тестов вообще; тихая ветка `chosen<0` без
   маркера — известный bug (план 3.8).
-- `checkBudget`: costEstimator absent и `usage ?? 0` — fail-open,
-  USD без прайса = иллюзия защиты (план 3.2, ADR-008).
+- `checkBudget` fail-closed покрыт в `tests/budget.test.ts` (3.2).
 - Loop detection: только идентичные call+result; семантика — Stage 5.
 - `mutatingToolUsed` не персистится в RuntimeState (план 3.9).
 - `git_status`/`git_diff` без тестов; cli/repl ком-анды кроме headless
