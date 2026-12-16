@@ -63,9 +63,11 @@ export function resolveCloneUrl(repository: string): string | null {
   return null;
 }
 
+const GIT_TIMEOUT_MS = Number(process.env.BENCH_GIT_TIMEOUT_MS ?? 1_800_000);
+
 async function git(args: string[], cwd: string, env: Record<string, string> = {}): Promise<string> {
   const quoted = args.map(a => (/[\s"']/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a));
-  const { stdout } = await execAsync(`git ${quoted.join(" ")}`, { cwd, env: { ...process.env, ...env }, timeout: 120_000 });
+  const { stdout } = await execAsync(`git ${quoted.join(" ")}`, { cwd, env: { ...process.env, ...env }, timeout: GIT_TIMEOUT_MS });
   return stdout.trim();
 }
 
@@ -107,13 +109,20 @@ export async function prepareWorkspace(task: BenchmarkTask, destDir: string, rep
   return { path: destDir, headCommit: head, isFixture };
 }
 
-async function runShell(command: string, cwd: string, timeoutMs: number): Promise<{ code: number; output: string }> {
+export interface ShellResult { code: number; output: string; timedOut: boolean }
+
+export async function runShell(command: string, cwd: string, timeoutMs: number): Promise<ShellResult> {
   try {
     const { stdout, stderr } = await execAsync(command, { cwd, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 });
-    return { code: 0, output: `${stdout}\n${stderr}` };
+    return { code: 0, output: `${stdout}\n${stderr}`, timedOut: false };
   } catch (error) {
-    const e = error as { code?: number; stdout?: string; stderr?: string; message?: string };
-    return { code: typeof e.code === "number" ? e.code : 1, output: `${e.stdout ?? ""}\n${e.stderr ?? e.message ?? ""}` };
+    const e = error as { code?: number; killed?: boolean; signal?: string; stdout?: string; stderr?: string; message?: string };
+    const timedOut = e.killed === true || /timed out|ETIMEDOUT/i.test(e.message ?? "");
+    return {
+      code: typeof e.code === "number" ? e.code : 1,
+      output: `${e.stdout ?? ""}\n${e.stderr ?? e.message ?? ""}`,
+      timedOut
+    };
   }
 }
 
@@ -127,6 +136,9 @@ export async function runAcceptanceCheck(check: AcceptanceCheck, ws: string, rep
   const base = { id: check.id, type: check.type };
   const done = (passed: boolean | null, detail?: string): CheckResult =>
     ({ ...base, passed, ...(detail ? { detail } : {}) });
+  // Per-check timeout override via params.timeoutMs.
+  const paramTimeout = check.params.timeoutMs;
+  const effectiveTimeout = typeof paramTimeout === "number" && paramTimeout > 0 ? paramTimeout : timeoutMs;
   // Verify files are scoped to THIS check: injected before it runs and removed
   // right after, so sibling checks (e.g. `go test ./...` guards) never see them.
   const localInjected: string[] = [];
@@ -161,8 +173,9 @@ export async function runAcceptanceCheck(check: AcceptanceCheck, ws: string, rep
       case "test-passes":
       case "command-exits-zero": {
         const command = strParam(check.params, "command");
-        const res = await runShell(command, ws, timeoutMs);
+        const res = await runShell(command, ws, effectiveTimeout);
         const tail = res.output.trim().split("\n").slice(-15).join("\n");
+        if (res.timedOut) return done(false, `TIMEOUT after ${effectiveTimeout}ms\n${tail}`);
         return done(res.code === 0, res.code === 0 ? undefined : `exit ${res.code}\n${tail}`);
       }
       case "diff-contains": {
@@ -208,7 +221,7 @@ function finalStatusFromEventLog(events: Record<string, unknown>[]): string | nu
 
 function sleep(ms: number): Promise<void> { return new Promise(r => setTimeout(r, ms)); }
 
-export async function runBenchmarkTask(task: BenchmarkTask, options: RunnerOptions = {}): Promise<TaskRunResult> {
+async function runBenchmarkTaskInner(task: BenchmarkTask, options: RunnerOptions = {}): Promise<TaskRunResult> {
   const repoRoot = options.repoRoot ?? DEFAULT_REPO_ROOT;
   const mode = options.mode ?? "subprocess";
   const log = options.log ?? (() => {});
@@ -260,6 +273,8 @@ export async function runBenchmarkTask(task: BenchmarkTask, options: RunnerOptio
 
   let finalStatus: string | null = null;
   let killBoundaryLines: number | undefined;
+  let killAtToolActivityActual: number | undefined;
+  let killFailed = false;
   let stdoutText = "";
   let diffPath: string | undefined;
 
@@ -286,7 +301,7 @@ export async function runBenchmarkTask(task: BenchmarkTask, options: RunnerOptio
         maxToolCallsPerTurn: 8,
         maxToolOutputChars: 20_000,
         maxFileBytes: 200_000,
-        maxCommandSeconds: 120,
+        maxCommandSeconds: task.difficulty === "hard" ? 1800 : 120,
         loopRepeatLimit: 3,
         maxHistoryChars: 400_000,
         workspace: ws,
@@ -307,6 +322,7 @@ export async function runBenchmarkTask(task: BenchmarkTask, options: RunnerOptio
         DEEPFORGE_PERMISSION_DESTRUCTIVE: "deny",
         DEEPFORGE_PERMISSION_NETWORK: prepared.isFixture ? "deny" : "allow",
         DEEPFORGE_MAX_TURNS: String(maxTurns),
+        DEEPFORGE_MAX_COMMAND_SECONDS: task.difficulty === "hard" ? "1800" : "120",
         // Neutralize inherited budgets when the task does not set them.
         DEEPFORGE_BUDGET_TOKENS: task.maxTokens !== undefined ? String(task.maxTokens) : "999999999",
         DEEPFORGE_BUDGET_USD: task.maxCostUsd !== undefined ? String(task.maxCostUsd) : "999999",
@@ -326,6 +342,11 @@ export async function runBenchmarkTask(task: BenchmarkTask, options: RunnerOptio
 
       const proc = spawnDeepforge(spawnOpts);
       log(`[bench] spawned pid=${proc.pid} session=${sessionId}`);
+      // Attach the exit listener immediately: in kill-resume the process may
+      // exit between proc.kill() and a later proc.wait() call, and a missed
+      // "exit" event would hang the run forever.
+      const firstWait = proc.wait();
+      firstWait.catch(() => {});
       proc.stdout?.on("data", d => { stdoutText += String(d); });
       proc.stderr?.on("data", d => { stdoutText += String(d); });
 
@@ -341,6 +362,7 @@ export async function runBenchmarkTask(task: BenchmarkTask, options: RunnerOptio
           const toolActivity = events.filter(e => e.type === "tool_activity").length;
           if (toolActivity >= killAt) {
             killBoundaryLines = await countLines(transcriptPath);
+            killAtToolActivityActual = toolActivity;
             log(`[bench] kill-resume: ${toolActivity} tool events, killing pid=${proc.pid} at transcript line ${killBoundaryLines}`);
             proc.kill();
             killed = true;
@@ -348,18 +370,23 @@ export async function runBenchmarkTask(task: BenchmarkTask, options: RunnerOptio
             await sleep(200);
           }
         }
-        if (!killed) errors.push("kill-resume: kill threshold never reached");
-        await proc.wait();
+        if (!killed) {
+          killFailed = true;
+          errors.push("kill-resume: kill threshold never reached");
+        }
+        await firstWait;
         // Dead-PID lock grace, then resume the same session.
         await sleep(2500);
         log("[bench] resuming session after kill...");
         const { task: _task, ...resumeOpts } = spawnOpts;
         const resumeProc = spawnDeepforge({ ...resumeOpts, command: "resume" });
+        const resumeWait = resumeProc.wait();
+        resumeWait.catch(() => {});
         resumeProc.stdout?.on("data", d => { stdoutText += String(d); });
         resumeProc.stderr?.on("data", d => { stdoutText += String(d); });
-        await resumeProc.wait();
+        await resumeWait;
       } else {
-        await proc.wait();
+        await firstWait;
       }
       clearTimeout(timeout);
 
@@ -414,7 +441,7 @@ export async function runBenchmarkTask(task: BenchmarkTask, options: RunnerOptio
   }
 
   const proofPost = proofIdx.map(i => postChecks[i]).filter((c): c is CheckResult => c !== undefined);
-  const success = !invalidTask && !noActivity
+  const success = !invalidTask && !noActivity && !killFailed
     && proofPost.length > 0
     && proofPost.every(c => c.passed === true);
   const regression = postChecks.some(c => {
@@ -422,7 +449,7 @@ export async function runBenchmarkTask(task: BenchmarkTask, options: RunnerOptio
     return pre?.passed === true && c.passed === false;
   });
 
-  const status = invalidTask ? "invalid_task" : noActivity ? "error" : (finalStatus ?? "error");
+  const status = invalidTask ? "invalid_task" : (noActivity || killFailed) ? "error" : (finalStatus ?? "error");
 
   const metrics: BenchmarkMetrics = await computeMetrics({
     taskId: task.id,
@@ -451,6 +478,52 @@ export async function runBenchmarkTask(task: BenchmarkTask, options: RunnerOptio
     sessionId,
     workspace: ws,
     wallClockMs: Date.now() - started,
+    ...(killBoundaryLines !== undefined ? { killBoundaryLines } : {}),
+    ...(killAtToolActivityActual !== undefined ? { killAtToolActivityActual } : {}),
     ...(errors.length ? { error: errors.join("; ") } : {})
   };
+}
+
+/** Builds an error TaskRunResult for failures outside the per-task flow
+ * (e.g. workspace preparation). Never throws. */
+export async function taskErrorResult(task: BenchmarkTask, message: string, started = Date.now()): Promise<TaskRunResult> {
+  const metrics = await computeMetrics({
+    taskId: task.id,
+    workspace: "",
+    sessionId: "",
+    finalStatus: null,
+    success: false,
+    costUsdKnown: false,
+    latencyMs: Date.now() - started,
+    regression: false,
+    errors: [message]
+  });
+  return {
+    taskId: task.id,
+    difficulty: task.difficulty,
+    ...(task.scenario ? { scenario: task.scenario } : {}),
+    status: "error",
+    success: false,
+    metrics,
+    preChecks: [],
+    postChecks: [],
+    sessionId: "",
+    workspace: "",
+    wallClockMs: Date.now() - started,
+    error: message
+  };
+}
+
+/** Runs one benchmark task; any failure (incl. workspace prep) yields an
+ * error result instead of throwing, so a suite always produces a report. */
+export async function runBenchmarkTask(task: BenchmarkTask, options: RunnerOptions = {}): Promise<TaskRunResult> {
+  const started = Date.now();
+  const log = options.log ?? (() => {});
+  try {
+    return await runBenchmarkTaskInner(task, options);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    log(`[bench] task ${task.id} failed: ${message}`);
+    return taskErrorResult(task, message, started);
+  }
 }

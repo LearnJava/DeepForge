@@ -15,7 +15,14 @@ interface ToolCallRef { id: string; name: string; args: string }
 interface TranscriptMessage {
   role: string;
   content?: string | null;
-  tool_calls?: { id?: string; function?: { name?: string; arguments?: string } }[];
+  /** Real DeepForge transcripts write flat {id,name,arguments}; OpenAI-style
+   * nested {function:{name,arguments}} is also accepted. */
+  tool_calls?: ({
+    id?: string;
+    name?: string;
+    arguments?: string;
+    function?: { name?: string; arguments?: string };
+  })[];
   tool_call_id?: string;
 }
 
@@ -83,8 +90,8 @@ export async function computeMetrics(input: MetricsInput): Promise<BenchmarkMetr
       for (const tc of msg.tool_calls ?? []) {
         const ref: ToolCallRef = {
           id: tc.id ?? `missing-${calls.size}`,
-          name: tc.function?.name ?? "",
-          args: tc.function?.arguments ?? "{}"
+          name: tc.name ?? tc.function?.name ?? "",
+          args: tc.arguments ?? tc.function?.arguments ?? "{}"
         };
         calls.set(ref.id, ref);
         ordered.push({ kind: "call", call: ref, role: "assistant" });

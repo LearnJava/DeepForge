@@ -1,8 +1,9 @@
 #!/usr/bin/env tsx
+import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadAllTasks, type BenchmarkTask } from "../src/benchmark/task-schema.js";
-import { runBenchmarkTask, type RunnerOptions } from "../src/benchmark/runner.js";
+import { runBenchmarkTask, taskErrorResult, type RunnerOptions } from "../src/benchmark/runner.js";
 import { buildReport, writeReport } from "../src/benchmark/report.js";
 import type { TaskRunResult } from "../src/benchmark/report.js";
 
@@ -20,6 +21,8 @@ import type { TaskRunResult } from "../src/benchmark/report.js";
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TASKS_DIR = path.join(REPO_ROOT, "benchmarks", "tasks");
 const RESULTS_DIR = path.join(REPO_ROOT, "benchmarks", "results");
+/** Tasks whose session transcripts are committed as evidence. */
+const TRANSCRIPT_TASKS = new Set(["hard-ext-01", "hard-lumen-01", "hard-resume-01"]);
 
 function parseArgs(argv: string[]): { tasks?: string[]; all: boolean; tag: string; inprocess: boolean } {
   const out = { tasks: undefined as string[] | undefined, all: false, tag: "run", inprocess: false };
@@ -60,17 +63,37 @@ async function main(): Promise<void> {
   console.log(`Benchmark: ${tasks.length} task(s), tag=${args.tag}, mode=${args.inprocess ? "inprocess" : "subprocess"}`);
 
   const results: TaskRunResult[] = [];
+  await fs.mkdir(RESULTS_DIR, { recursive: true });
   for (const task of tasks) {
     console.log(`\n=== ${task.id} (${task.difficulty}) ===`);
-    const result = await runBenchmarkTask(task, {
-      mode: args.inprocess ? "inprocess" : "subprocess",
-      repoRoot: REPO_ROOT,
-      log: msg => console.log(`  ${msg}`)
-    } satisfies RunnerOptions);
+    const started = Date.now();
+    let result: TaskRunResult;
+    try {
+      result = await runBenchmarkTask(task, {
+        mode: args.inprocess ? "inprocess" : "subprocess",
+        repoRoot: REPO_ROOT,
+        log: msg => console.log(`  ${msg}`)
+      } satisfies RunnerOptions);
+    } catch (error) {
+      // Defensive: runBenchmarkTask already converts failures to error
+      // results; this keeps the suite alive even if that contract breaks.
+      const message = error instanceof Error ? error.message : String(error);
+      console.log(`  -> ERROR ${message}`);
+      result = await taskErrorResult(task, message, started);
+    }
     results.push(result);
     console.log(`  -> ${result.metrics.success ? "PASS" : "FAIL"} success=${result.success} tokens=${result.metrics.tokens.in}/${result.metrics.tokens.out} tools=${result.metrics.toolCalls} falseCompletion=${result.metrics.falseCompletion}`);
     for (const c of result.postChecks.filter(c => c.passed === false)) {
       console.log(`  ✗ ${c.id}: ${(c.detail ?? "").split("\n")[0]}`);
+    }
+    // Persist evidence artifacts next to the report: agent patch for every
+    // task, session transcript for the hard tasks.
+    if (result.diffPath) {
+      await fs.copyFile(result.diffPath, path.join(RESULTS_DIR, `${task.id}.patch`)).catch(() => {});
+    }
+    if (TRANSCRIPT_TASKS.has(task.id) && result.sessionId && result.workspace) {
+      const transcript = path.join(result.workspace, ".deepforge", "sessions", `${result.sessionId}.jsonl`);
+      await fs.copyFile(transcript, path.join(RESULTS_DIR, `${task.id}.transcript.jsonl`)).catch(() => {});
     }
   }
 

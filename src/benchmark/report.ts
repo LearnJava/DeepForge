@@ -47,6 +47,10 @@ export interface TaskRunResult {
   sessionId: string;
   workspace: string;
   wallClockMs: number;
+  /** kill-resume: transcript lines at kill moment. */
+  killBoundaryLines?: number;
+  /** kill-resume: actual tool_activity count observed at kill. */
+  killAtToolActivityActual?: number;
   error?: string;
 }
 
