@@ -1,0 +1,14 @@
+{
+  "id": "small-03",
+  "difficulty": "small",
+  "description": "Fix misspelled parseAge export in src/index.ts",
+  "repository": "benchmarks/fixtures/sample-ts-project",
+  "startingCommit": "HEAD",
+  "prompt": "tests/index.test.ts fails because src/index.ts exports parseAge under a misspelled name. Fix the export so the public API is correct and typecheck passes.",
+  "acceptanceChecks": [
+    { "id": "index-tests", "type": "test-passes", "description": "tests/index.test.ts passes", "params": { "command": "npx tsx --test tests/index.test.ts" } },
+    { "id": "typecheck", "type": "command-exits-zero", "description": "npm run typecheck exits 0", "params": { "command": "npm run typecheck" } }
+  ],
+  "timeoutMs": 300000,
+  "tags": ["fixture", "bugfix"]
+}

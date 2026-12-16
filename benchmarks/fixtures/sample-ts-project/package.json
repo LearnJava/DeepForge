@@ -1,0 +1,5 @@
+{
+  "name": "sample-ts-project", "version": "0.1.0", "private": true, "type": "module",
+  "scripts": { "test": "tsx --test tests/", "typecheck": "tsc --noEmit -p tsconfig.json" },
+  "devDependencies": { "tsx": "^4.19.3", "typescript": "^5.7.3", "@types/node": "^22.13.4" }
+}

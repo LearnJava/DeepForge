@@ -1,0 +1,14 @@
+{
+  "id": "hard-ext-01",
+  "difficulty": "hard",
+  "description": "spf13/cobra #2528: TraverseChildren executes subcommand after -- and discards positional args",
+  "repository": "github.com/spf13/cobra",
+  "startingCommit": "27be41434d8149d6d08273b751ec070ad9bf6479",
+  "prompt": "Issue: https://github.com/spf13/cobra/issues/2528. Symptom: with TraverseChildren: true, Cobra interprets a token after the `--` delimiter as a subcommand and executes its handler; `./app -- literal child` invokes `child` and discards `literal` instead of running root with positional args [\"literal\",\"child\"]. With TraverseChildren: false behavior is correct. Environment in issue: cobra adbc881, pflag v1.0.9, Go 1.27. Task: fix the root cause in argument traversal so tokens after `--` are treated as positional arguments, never as subcommands. Add a regression test covering TraverseChildren=true with args after `--`. Run `go test ./...`.",
+  "acceptanceChecks": [
+    { "id": "cobra-tests", "type": "test-passes", "description": "go test ./... passes", "params": { "command": "go test ./..." } },
+    { "id": "repro-manual", "type": "manual", "description": "issue repro verified: `-- literal child` reaches root args", "params": { "note": "verify in stage review" } }
+  ],
+  "timeoutMs": 1800000,
+  "tags": ["external", "go"]
+}

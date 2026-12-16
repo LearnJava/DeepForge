@@ -1,0 +1,10 @@
+diff --git a/src/range.ts b/src/range.ts
+index 933d131..763f211 100644
+--- a/src/range.ts
++++ b/src/range.ts
+@@ -1,4 +1,4 @@
+-/** Integers from start to end, inclusive. */
++/** Integers from start up to (but excluding) end. */
+ export function range(start: number, end: number): number[] {
+   const out: number[] = [];
+   for (let i = start; i < end; i++) out.push(i);

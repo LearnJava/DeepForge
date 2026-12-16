@@ -1,0 +1,13 @@
+{
+  "id": "small-02",
+  "difficulty": "small",
+  "description": "Fix parseAge() empty/whitespace handling (src/parse.ts)",
+  "repository": "benchmarks/fixtures/sample-ts-project",
+  "startingCommit": "HEAD",
+  "prompt": "parseAge() in src/parse.ts must return null for null, empty and whitespace-only input, but tests/parse.test.ts fails on empty/whitespace. Fix minimally.",
+  "acceptanceChecks": [
+    { "id": "parse-tests", "type": "test-passes", "description": "tests/parse.test.ts passes", "params": { "command": "npx tsx --test tests/parse.test.ts" } }
+  ],
+  "timeoutMs": 300000,
+  "tags": ["fixture", "bugfix"]
+}
