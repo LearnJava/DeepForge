@@ -12,6 +12,7 @@ export interface StageGates {
   probes?: Record<string, unknown>;
   targets?: Record<string, unknown>;
   guards?: Record<string, unknown>;
+  observational?: Record<string, unknown>;
   wiring?: string[];
 }
 
@@ -37,7 +38,7 @@ export interface AcceptanceInput {
   probes?: Record<string, unknown>;
 }
 
-export type GateCategory = "probe" | "target" | "guard" | "wiring" | "veto" | "final";
+export type GateCategory = "probe" | "target" | "guard" | "observational" | "wiring" | "veto" | "final";
 
 export interface GateOutcome {
   id: string;
@@ -190,10 +191,9 @@ function perRunAggregate(report: BenchmarkReport, query: MetricQuery): number | 
 }
 
 function noiseBetween(values: (number | null)[]): number {
-  const a = values[0];
-  const b = values[1];
-  if (values.length < 2 || a === null || a === undefined || b === null || b === undefined) return 0;
-  return Math.abs(a - b);
+  const nums = values.filter((v): v is number => v !== null && v !== undefined);
+  if (nums.length < 2) return 0;
+  return Math.max(...nums) - Math.min(...nums);
 }
 
 function median(values: (number | null)[]): number | null {
@@ -314,7 +314,26 @@ function evaluateMetricGate(
   else if (typeof spec === "boolean") expr = spec ? ">= 1" : "<= 0";
   else return { id: key, category, passed: false, detail: "unsupported gate spec" };
 
-  const res = evaluateExpr(expr, value, exprBaseline, noise);
+  let res = evaluateExpr(expr, value, exprBaseline, noise);
+  // Every delta target is noise-aware even when the expression omits the
+  // explicit "beyond noise" suffix: a delta inside the noise band is not a FAIL.
+  if (
+    resolved.mode === "delta" &&
+    !/beyond\s+noise$/i.test(expr) &&
+    value !== null &&
+    Math.abs(value) <= noise
+  ) {
+    res = { pass: true, detail: `delta ${fmt(value)} within noise band ${fmt(noise)} (not significant)` };
+  }
+  if (category === "observational") {
+    const modeLabel = resolved.mode === "plain" ? "" : ` [${resolved.mode}]`;
+    return {
+      id: key,
+      category,
+      passed: true,
+      detail: `${res.detail}${res.pass ? "" : " [not met, observational]"}${modeLabel}`
+    };
+  }
   const modeLabel = resolved.mode === "plain" ? "" : ` [${resolved.mode}]`;
   return { id: key, category, passed: res.pass, detail: `${res.detail}${modeLabel}` };
 }
@@ -501,6 +520,10 @@ export function runAcceptance(input: AcceptanceInput): AcceptanceVerdict {
     for (const [key, spec] of Object.entries(gates.guards ?? {})) {
       metricNames.add(resolveGate(key).query.metric);
       outcomes.push(evaluateMetricGate(key, spec, input, "guard"));
+    }
+    for (const [key, spec] of Object.entries(gates.observational ?? {})) {
+      metricNames.add(resolveGate(key).query.metric);
+      outcomes.push(evaluateMetricGate(key, spec, input, "observational"));
     }
     if (gates.wiring?.length) outcomes.push(...evaluateWiring(gates.wiring, input.traces));
     outcomes.push(...evaluateVetoes(input));

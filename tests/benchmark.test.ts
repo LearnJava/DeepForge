@@ -635,6 +635,122 @@ test("records kill boundary and actual count", async () => {
   assert.equal(typeof result.killBoundaryLines, "number");
 });
 
+test("uses fixed workspace when env provided", async () => {
+  const fixed = await tempWorkspace();
+  const run = (args: string[], cwd: string) => execFileAsync("git", args, { cwd });
+  await run(["init", "-q", "."], fixed);
+  await run(["config", "user.name", "Test"], fixed);
+  await run(["config", "user.email", "test@example.com"], fixed);
+  await fs.writeFile(path.join(fixed, "tracked.txt"), "v1\n", "utf8");
+  await run(["add", "-A"], fixed);
+  await run(["commit", "-qm", "base"], fixed);
+  const sha = (await run(["rev-parse", "HEAD"], fixed)).stdout.trim();
+  const task: BenchmarkTask = {
+    ...probeTask("fixed-ws-probe"),
+    repository: "github.com/example/fixed-repo",
+    startingCommit: sha
+  };
+  const envKey = "BENCH_WS_FIXED_WS_PROBE";
+  process.env[envKey] = fixed;
+  try {
+    const result = await runBenchmarkTask(task, {
+      mode: "inprocess",
+      provider: new ScriptedProvider([textResult("done")]),
+      install: false,
+      repoRoot: REPO_ROOT,
+      log: () => {}
+    });
+    assert.equal(path.resolve(result.workspace), path.resolve(fixed));
+  } finally {
+    delete process.env[envKey];
+  }
+});
+
+test("resets fixed workspace between runs", async () => {
+  const fixed = await tempWorkspace();
+  const run = (args: string[], cwd: string) => execFileAsync("git", args, { cwd });
+  await run(["init", "-q", "."], fixed);
+  await run(["config", "user.name", "Test"], fixed);
+  await run(["config", "user.email", "test@example.com"], fixed);
+  await fs.writeFile(path.join(fixed, "tracked.txt"), "v1\n", "utf8");
+  await run(["add", "-A"], fixed);
+  await run(["commit", "-qm", "base"], fixed);
+  const sha = (await run(["rev-parse", "HEAD"], fixed)).stdout.trim();
+  const task: BenchmarkTask = {
+    ...probeTask("fixed-reset-probe"),
+    repository: "github.com/example/fixed-repo-2",
+    startingCommit: sha
+  };
+  const envKey = "BENCH_WS_FIXED_RESET_PROBE";
+  process.env[envKey] = fixed;
+  try {
+    await fs.writeFile(path.join(fixed, "tracked.txt"), "dirty\n", "utf8");
+    await fs.writeFile(path.join(fixed, "untracked.txt"), "leftover\n", "utf8");
+    await runBenchmarkTask(task, {
+      mode: "inprocess",
+      provider: new ScriptedProvider([textResult("done")]),
+      install: false,
+      repoRoot: REPO_ROOT,
+      log: () => {}
+    });
+    assert.equal((await fs.readFile(path.join(fixed, "tracked.txt"), "utf8")).trim(), "v1");
+    assert.equal(await fs.stat(path.join(fixed, "untracked.txt")).then(() => true).catch(() => false), false);
+  } finally {
+    delete process.env[envKey];
+  }
+});
+
+test("falls back to temp when env absent", async () => {
+  const envKey = "BENCH_WS_FALLBACK_TEMP_PROBE";
+  delete process.env[envKey];
+  const result = await runBenchmarkTask(probeTask("fallback-temp-probe"), {
+    mode: "inprocess",
+    provider: new ScriptedProvider([textResult("done")]),
+    install: false,
+    repoRoot: REPO_ROOT,
+    log: () => {}
+  });
+  assert.equal(path.resolve(result.workspace).startsWith(path.resolve(os.tmpdir())), true);
+  assert.match(path.basename(result.workspace), /^deepforge-bench-fallback-temp-probe-/);
+  await fs.rm(result.workspace, { recursive: true, force: true }).catch(() => {});
+});
+
+test("passes build env to child and checks", async () => {
+  const dir = await tempWorkspace();
+  const childOut = path.join(dir, "child-env.txt");
+  const cliEntry = path.join(dir, "env-cli.cjs");
+  await fs.writeFile(cliEntry, [
+    'const fs = require("fs");',
+    'fs.writeFileSync(process.env.FAKE_ENV_OUT, String(process.env.DEEPFORGE_TEST_BUILD_ENV));',
+    "process.exit(0);",
+    ""
+  ].join("\n"), "utf8");
+  const task: BenchmarkTask = {
+    ...probeTask("build-env-probe"),
+    acceptanceChecks: [
+      { id: "missing-proof", type: "file-exists", role: "proof", description: "never exists", params: { path: "definitely-missing.txt" } },
+      {
+        id: "build-env-check", type: "command-exits-zero", role: "guard", description: "sees build env",
+        params: { command: 'node -e "require(\'fs\').writeFileSync(\'check-env.txt\', String(process.env.DEEPFORGE_TEST_BUILD_ENV))"' }
+      }
+    ]
+  };
+  const result = await runBenchmarkTask(task, {
+    mode: "subprocess",
+    cliEntry,
+    env: { DEEPFORGE_TEST_BUILD_ENV: "build-value", FAKE_ENV_OUT: childOut },
+    install: false,
+    repoRoot: REPO_ROOT,
+    log: () => {}
+  });
+  try {
+    assert.equal(await fs.readFile(childOut, "utf8"), "build-value");
+    assert.equal(await fs.readFile(path.join(result.workspace, "check-env.txt"), "utf8"), "build-value");
+  } finally {
+    await fs.rm(result.workspace, { recursive: true, force: true }).catch(() => {});
+  }
+});
+
 test("computes ADR-013 progress share and false interventions from artifacts", async () => {
   const ws = await tempWorkspace();
   const sid = "adr013";
@@ -662,6 +778,34 @@ test("computes ADR-013 progress share and false interventions from artifacts", a
     finalStatus: "completed", success: true, costUsdKnown: false,
     latencyMs: 1, regression: false
   });
-  assert.equal(m.noProgressTokenShare, 300 / 500);
-  assert.equal(m.falseInterventions, 1);
+  assert.equal(m.noProgressTokenShare, 250 / 410); // prompt tokens only, reread turn has no TaskState delta
+  assert.equal(m.falseInterventions, 1); // intervention at turn 0 has progress in [0, 0+6]
+});
+
+test("intervention far from any progress is not false", async () => {
+  const ws = await tempWorkspace();
+  const sid = "adr014-far";
+  await writeSession(ws, sid, [
+    msg({ role: "assistant", content: null, tool_calls: [{ id: "c1", name: "read_file", arguments: "{\"path\":\"a.ts\"}" }] }),
+    msg({ role: "tool", tool_call_id: "c1", content: "A" }),
+    ...Array.from({ length: 14 }, (_, i) => [
+      msg({ role: "assistant", content: null, tool_calls: [{ id: `s${i}`, name: "search_text", arguments: `{"query":"same${i}"}` }] }),
+      msg({ role: "tool", tool_call_id: `s${i}`, content: `no match ${i}` })
+    ]).flat()
+  ]);
+  await fs.writeFile(path.join(ws, "bench-events.jsonl"), Array.from({ length: 15 }, (_, i) =>
+    JSON.stringify({ v: 1, type: "llm_response", turn: i, usage: { promptTokens: 100, completionTokens: 10 } })
+  ).join("\n") + "\n", "utf8");
+  const dir = path.join(ws, ".deepforge", "sessions");
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, `${sid}.trace.jsonl`), JSON.stringify({
+    ts: 1, sessionId: sid, type: "loop.detected",
+    payload: { turn: 14, controllerStrategy: "switch_tool", nextAction: "change" }
+  }) + "\n", "utf8");
+  const m = await computeMetrics({
+    taskId: "adr014-far", workspace: ws, sessionId: sid,
+    finalStatus: "completed", success: true, costUsdKnown: false,
+    latencyMs: 1, regression: false
+  });
+  assert.equal(m.falseInterventions, 0);
 });

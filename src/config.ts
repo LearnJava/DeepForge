@@ -42,6 +42,7 @@ const schema = z.object({
   DEEPFORGE_QUALITY_ENABLED: z.string().default("true"),
   DEEPFORGE_QUALITY_MAX_VERIFICATION_RETRIES: z.coerce.number().int().nonnegative().default(3),
   DEEPFORGE_PROGRESS_ENABLED: z.string().default("true"),
+  DEEPFORGE_PROGRESS_CONTROLLER_ENABLED: z.string().default("true"),
   DEEPFORGE_PROGRESS_MAX_STEPS_WITHOUT_PROGRESS: z.coerce.number().int().positive().default(6),
   DEEPFORGE_PROGRESS_MAX_TOKENS_WITHOUT_PROGRESS: z.coerce.number().int().positive().default(20_000),
   DEEPFORGE_PROGRESS_LOOP_WINDOW: z.coerce.number().int().positive().default(6),
@@ -103,6 +104,7 @@ export interface AppConfig {
   };
   progress: {
     enabled: boolean;
+    controllerEnabled: boolean;
     maxStepsWithoutProgress: number;
     maxTokensWithoutProgress: number;
     loopWindow: number;
@@ -251,6 +253,7 @@ export function loadConfig(cwd = process.cwd()): AppConfig {
     },
     progress: {
       enabled: parseBool(env.DEEPFORGE_PROGRESS_ENABLED),
+      controllerEnabled: parseBool(env.DEEPFORGE_PROGRESS_CONTROLLER_ENABLED),
       maxStepsWithoutProgress: env.DEEPFORGE_PROGRESS_MAX_STEPS_WITHOUT_PROGRESS,
       maxTokensWithoutProgress: env.DEEPFORGE_PROGRESS_MAX_TOKENS_WITHOUT_PROGRESS,
       loopWindow: env.DEEPFORGE_PROGRESS_LOOP_WINDOW,

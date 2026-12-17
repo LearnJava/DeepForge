@@ -1,9 +1,10 @@
 #!/usr/bin/env tsx
+import "dotenv/config";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadAllTasks, type BenchmarkTask } from "../src/benchmark/task-schema.js";
-import { runBenchmarkTask, taskErrorResult, type RunnerOptions } from "../src/benchmark/runner.js";
+import { resolveFixedWorkspace, resetFixedWorkspace, runBenchmarkTask, taskErrorResult, type RunnerOptions } from "../src/benchmark/runner.js";
 import { buildReport, writeReport } from "../src/benchmark/report.js";
 import type { TaskRunResult } from "../src/benchmark/report.js";
 import { acquireBenchmarkLock } from "../src/benchmark/run-lock.js";
@@ -23,8 +24,8 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 const TASKS_DIR = path.join(REPO_ROOT, "benchmarks", "tasks");
 const RESULTS_DIR = path.join(REPO_ROOT, "benchmarks", "results");
 
-function parseArgs(argv: string[]): { tasks?: string[]; all: boolean; tag: string; inprocess: boolean; progress: boolean } {
-  const out = { tasks: undefined as string[] | undefined, all: false, tag: "run", inprocess: false, progress: true };
+function parseArgs(argv: string[]): { tasks?: string[]; all: boolean; tag: string; inprocess: boolean; progress: boolean; controller: boolean } {
+  const out = { tasks: undefined as string[] | undefined, all: false, tag: "run", inprocess: false, progress: true, controller: true };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--all") out.all = true;
@@ -32,8 +33,9 @@ function parseArgs(argv: string[]): { tasks?: string[]; all: boolean; tag: strin
     else if (a === "--tag") out.tag = argv[++i] ?? out.tag;
     else if (a === "--inprocess") out.inprocess = true;
     else if (a === "--progress") out.progress = (argv[++i] ?? "on") !== "off";
+    else if (a === "--controller") out.controller = (argv[++i] ?? "on") !== "off";
     else if (a === "--help" || a === "-h") {
-      console.log("Usage: benchmark --tasks id1,id2 | --all [--tag label] [--inprocess] [--progress on|off]");
+      console.log("Usage: benchmark --tasks id1,id2 | --all [--tag label] [--inprocess] [--progress on|off] [--controller on|off]");
       process.exit(0);
     } else {
       console.error(`Unknown argument: ${a}`);
@@ -85,7 +87,12 @@ async function runBenchmark(args: ReturnType<typeof parseArgs>, tasks: Benchmark
       result = await runBenchmarkTask(task, {
         mode: args.inprocess ? "inprocess" : "subprocess",
         repoRoot: REPO_ROOT,
-        ...(!args.progress ? { env: { DEEPFORGE_PROGRESS_ENABLED: "false" } } : {}),
+        ...(!args.progress || !args.controller ? {
+          env: {
+            ...(!args.progress ? { DEEPFORGE_PROGRESS_ENABLED: "false" } : {}),
+            ...(!args.controller ? { DEEPFORGE_PROGRESS_CONTROLLER_ENABLED: "false" } : {})
+          }
+        } : {}),
         log: msg => console.log(`  ${msg}`)
       } satisfies RunnerOptions);
     } catch (error) {
@@ -112,7 +119,15 @@ async function runBenchmark(args: ReturnType<typeof parseArgs>, tasks: Benchmark
       await fs.copyFile(path.join(result.workspace, "bench-events.jsonl"), path.join(RESULTS_DIR, `${task.id}.bench-events.jsonl`)).catch(() => {});
     }
     // External hard tasks build large target dirs; free the temp workspace before the next task.
-    if (result.workspace) await fs.rm(result.workspace, { recursive: true, force: true }).catch(() => {});
+    // A caller-provided fixed workspace is kept: only its git state is reset.
+    if (result.workspace) {
+      const fixed = resolveFixedWorkspace(task.id);
+      if (fixed && path.resolve(fixed) === path.resolve(result.workspace)) {
+        await resetFixedWorkspace(result.workspace, task.startingCommit).catch(() => {});
+      } else {
+        await fs.rm(result.workspace, { recursive: true, force: true }).catch(() => {});
+      }
+    }
   }
 
   const report = buildReport(args.tag, results);

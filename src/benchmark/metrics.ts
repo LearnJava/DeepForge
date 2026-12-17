@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { BenchmarkMetrics } from "./report.js";
@@ -174,17 +175,11 @@ export async function computeMetrics(input: MetricsInput): Promise<BenchmarkMetr
 
   const filesRead = ordered.filter(o => o.kind === "call" && o.call?.name === "read_file").length;
 
-  // ADR-013: no-progress token share from mechanical per-turn progress signals
-  // and per-turn provider usage in bench-events.jsonl (ordered pairing).
-  const progressState: TurnProgressState = {
-    seenReads: new Set(),
-    seenFacts: new Set(),
-    resolvedHypotheses: new Set(),
-    completedPlan: new Set(),
-    testSignatures: new Map()
-  };
+  // ADR-014: no-progress prompt-token share from TaskState-element deltas and
+  // per-turn provider prompt usage in bench-events.jsonl (ordered pairing).
+  const progressState = newTurnProgressState();
   const turnProgressed = assistantTurns.map(turn => turnHasProgress(turn, progressState));
-  const turnTokens = await readTurnTokens(path.join(input.workspace, "bench-events.jsonl"));
+  const turnTokens = await readTurnPromptTokens(path.join(input.workspace, "bench-events.jsonl"));
   let noProgressTokenShare: number | null = null;
   if (turnTokens.length > 0 && assistantTurns.length > 0) {
     let total = 0;
@@ -197,14 +192,29 @@ export async function computeMetrics(input: MetricsInput): Promise<BenchmarkMetr
     noProgressTokenShare = total > 0 ? noProgress / total : null;
   }
 
-  // ADR-013: interventions counted only when the task run still succeeded.
+  // ADR-014: an intervention at turn t is false when there was progress in
+  // [t - w, t] or [t, t + w], where w = maxStepsWithoutProgress.
   let falseInterventions = 0;
-  if (input.success) {
-    const traceEvents = await readJsonl(path.join(dir, `${input.sessionId}.trace.jsonl`));
-    falseInterventions = traceEvents.filter(e => {
-      const payload = e.payload as { controllerStrategy?: unknown } | undefined;
-      return typeof payload?.controllerStrategy === "string" && payload.controllerStrategy.length > 0;
-    }).length;
+  const traceEvents = await readJsonl(path.join(dir, `${input.sessionId}.trace.jsonl`));
+  let windowSize = Number(process.env.DEEPFORGE_PROGRESS_MAX_STEPS_WITHOUT_PROGRESS ?? 6);
+  if (!Number.isFinite(windowSize) || windowSize <= 0) windowSize = 6;
+  for (const e of traceEvents) {
+    if (e.type !== "progress.stalled") continue;
+    const candidate = (e.payload as { maxStepsWithoutProgress?: unknown } | undefined)?.maxStepsWithoutProgress;
+    if (typeof candidate === "number" && candidate > 0) windowSize = candidate;
+  }
+  const hasProgressAround = (turn: number): boolean => {
+    if (turnProgressed.length === 0) return false;
+    const start = Math.max(0, turn - windowSize);
+    const end = Math.min(turnProgressed.length - 1, turn + windowSize);
+    for (let i = start; i <= end; i++) if (turnProgressed[i]) return true;
+    return false;
+  };
+  for (const e of traceEvents) {
+    const payload = e.payload as { controllerStrategy?: unknown; turn?: unknown } | undefined;
+    if (typeof payload?.controllerStrategy !== "string" || payload.controllerStrategy.length === 0) continue;
+    const turn = typeof payload.turn === "number" ? payload.turn : 0;
+    if (hasProgressAround(turn)) falseInterventions++;
   }
 
   return {
@@ -236,71 +246,115 @@ function isTestCommand(command: string): boolean {
 }
 
 interface TurnProgressState {
-  seenReads: Set<string>;
-  seenFacts: Set<string>;
-  resolvedHypotheses: Set<string>;
-  completedPlan: Set<string>;
-  testSignatures: Map<string, string>;
+  inspectedFiles: Map<string, string>;
+  writeGenerations: Map<string, number>;
+  diffFiles: Map<string, string>;
+  verifiedFacts: Set<string>;
+  plan: Map<string, string>;
+  testResults: Map<string, string>;
 }
 
+function newTurnProgressState(): TurnProgressState {
+  return {
+    inspectedFiles: new Map(),
+    writeGenerations: new Map(),
+    diffFiles: new Map(),
+    verifiedFacts: new Set(),
+    plan: new Map(),
+    testResults: new Map()
+  };
+}
+
+function metricPath(value: string): string {
+  return value.replace(/\\/g, "/").replace(/^\.\//, "");
+}
+
+function contentHash(value: string): string {
+  return createHash("sha1").update(value).digest("hex").slice(0, 16);
+}
+
+/** A turn progresses when it adds/changes an element of TaskState. */
 function turnHasProgress(turn: { calls: ToolCallRef[]; results: Map<string, string> }, state: TurnProgressState): boolean {
+  let progressed = false;
   for (const t of turn.calls) {
     const result = turn.results.get(t.id);
-    if (result === undefined || result.startsWith("ERROR:")) continue;
+    if (result === undefined) continue;
     const args = safeParse(t.args) as Record<string, unknown> | undefined;
-    if (!args || typeof args !== "object") continue;
+    if (!args || typeof args !== "object" || Array.isArray(args)) continue;
+    const failed = result.startsWith("ERROR:");
     if (t.name === "read_file" && typeof args.path === "string") {
-      if (state.seenReads.has(args.path)) continue;
-      state.seenReads.add(args.path);
-      return true;
+      if (failed) continue;
+      const file = metricPath(args.path);
+      const generation = state.writeGenerations.get(file) ?? 0;
+      const hashKey = `${generation}`;
+      if (state.inspectedFiles.get(file) !== hashKey) {
+        state.inspectedFiles.set(file, hashKey);
+        progressed = true;
+      }
+      continue;
     }
-    if (t.name === "write_file" || t.name === "apply_patch") return true;
-    if (t.name === "update_task_state") {
+    if (t.name === "write_file" && typeof args.path === "string" && !failed) {
+      const file = metricPath(args.path);
+      const signature = contentHash(String(args.content ?? ""));
+      if (state.diffFiles.get(file) !== signature) {
+        state.diffFiles.set(file, signature);
+        state.writeGenerations.set(file, (state.writeGenerations.get(file) ?? 0) + 1);
+        progressed = true;
+      }
+      continue;
+    }
+    if (t.name === "apply_patch" && Array.isArray(args.edits) && !failed) {
+      const signature = contentHash(stableStringify(args.edits));
+      for (const edit of args.edits as { path?: unknown }[]) {
+        if (typeof edit?.path !== "string") continue;
+        const file = metricPath(edit.path);
+        if (state.diffFiles.get(file) !== signature) {
+          state.diffFiles.set(file, signature);
+          state.writeGenerations.set(file, (state.writeGenerations.get(file) ?? 0) + 1);
+          progressed = true;
+        }
+      }
+      continue;
+    }
+    if (t.name === "update_task_state" && !failed) {
       const op = args.operation;
       if (op === "add_verified_fact") {
         const key = `${String(args.claim ?? "")}\0${String(args.evidenceId ?? "")}`;
-        if (!state.seenFacts.has(key)) {
-          state.seenFacts.add(key);
-          return true;
-        }
-      } else if (op === "mark_hypothesis" && (args.status === "confirmed" || args.status === "rejected")) {
-        const key = `${String(args.claim ?? "")}\0${String(args.status)}`;
-        if (!state.resolvedHypotheses.has(key)) {
-          state.resolvedHypotheses.add(key);
-          return true;
+        if (!state.verifiedFacts.has(key)) {
+          state.verifiedFacts.add(key);
+          progressed = true;
         }
       } else if (op === "update_plan" && Array.isArray(args.plan)) {
         for (const step of args.plan as { id?: unknown; status?: unknown }[]) {
-          if (step?.status === "completed") {
-            const id = String(step.id ?? "");
-            if (!state.completedPlan.has(id)) {
-              state.completedPlan.add(id);
-              return true;
-            }
+          const id = String(step?.id ?? "");
+          if (!id) continue;
+          const status = String(step?.status ?? "");
+          if (state.plan.get(id) !== status) {
+            state.plan.set(id, status);
+            progressed = true;
           }
         }
       }
+      continue;
     }
     if (t.name === "run_command" && typeof args.command === "string" && isTestCommand(args.command)) {
-      const signature = result.slice(0, 200);
-      if (state.testSignatures.get(args.command) !== signature) {
-        state.testSignatures.set(args.command, signature);
-        return true;
+      const signature = contentHash(result.slice(0, 200));
+      if (state.testResults.get(args.command) !== signature) {
+        state.testResults.set(args.command, signature);
+        progressed = true;
       }
     }
   }
-  return false;
+  return progressed;
 }
 
-async function readTurnTokens(file: string): Promise<number[]> {
+async function readTurnPromptTokens(file: string): Promise<number[]> {
   const events = await readJsonl(file);
   const tokens: number[] = [];
   for (const ev of events) {
     if (ev.type !== "llm_response") continue;
-    const usage = ev.usage as { promptTokens?: unknown; completionTokens?: unknown } | undefined;
-    const prompt = typeof usage?.promptTokens === "number" ? usage.promptTokens : 0;
-    const completion = typeof usage?.completionTokens === "number" ? usage.completionTokens : 0;
-    tokens.push(prompt + completion);
+    const usage = ev.usage as { promptTokens?: unknown } | undefined;
+    tokens.push(typeof usage?.promptTokens === "number" ? usage.promptTokens : 0);
   }
   return tokens;
 }

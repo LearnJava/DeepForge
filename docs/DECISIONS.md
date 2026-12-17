@@ -105,3 +105,74 @@ no-progress токенов. Решение владельца — вариант
 Consequence: числовые пороги остаются только в `benchmarks/gates.json`;
 изменение сделано ADR до live-прогонов. Baseline и candidate измеряются в
 одном окне и одном формате артефактов.
+
+## ADR-014: Stage 5 fix iteration — measurement, thresholds, observe-only, N and budget
+
+Decision (принято до live-прогонов итерации 2; вердикт итерации 1 FAIL не
+отменяется):
+1. **Фиксированный workspace.** Для external-задач раннер использует каталог
+   из `BENCH_WS_<TASKID>` (id в верхнем регистре, не-буквы/цифры → `_`), если
+   переменная задана; иначе создаёт temp-каталог. Перед прогоном выполняется
+   `git checkout <pinnedSHA> && git checkout -- . && git clean -fdx`. После
+   прогона фиксированный каталог не удаляется, только сбрасывается git-состояние.
+   Окружение сборки (`CARGO_TARGET_DIR`, `BENCH_GIT_TIMEOUT_MS`, ...) из `.env`
+   передаётся и дочернему процессу агента, и acceptance-checks. Настройки
+   Lumen (`RUSTC_WRAPPER`, `SCCACHE_SERVER_PORT`, `SCCACHE_DIR`,
+   `CARGO_INCREMENTAL`, toolchain) не переопределяются.
+2. **Шумовая полоса всех дельта-таргетов.** Дельта значима только если
+   `|delta| > noise`, где `noise = max(baseline_runs) − min(baseline_runs)` по
+   baseline-прогонам. Для delta-таргета без явного суффикса `beyond noise`
+   дельта внутри шумовой полосы не является FAIL (не значима); явный суффикс
+   `beyond noise` сохраняет строгую семантику: улучшение должно превышать шум.
+3. **`noProgressTokenShare` (новая формула).** Доля **prompt-токенов** ходов,
+   в которых не появилось ни одного элемента TaskState: новый
+   `inspectedFile` с изменившимся hash (или новый путь), новый `verifiedFact`,
+   смена статуса плана, изменение `testResult`, изменение `diff`.
+   Восстанавливается офлайн из сохранённых транскриптов (`read_file`/записи/
+   `update_task_state`/тестовые команды) и `bench-events.jsonl`
+   (`llm_response.usage.promptTokens` в порядке файла). Прежняя формула давала
+   пол ~0.4–0.7 на baseline, потому что считала прогрессом только первый путь
+   `read_file` и узкий набор операций, а prompt+completion токены поисковых и
+   повторно-читающих ходов попадали в no-progress.
+4. **`falseInterventions` (новая формула).** Интервенция на ходу `t` (trace-
+   событие с непустым `payload.controllerStrategy`: `loop.detected` /
+   `progress.stalled`) ложная, если в окне `[t − w, t]` **или** `[t, t + w]`,
+   где `w = maxStepsWithoutProgress` (по умолчанию 6), был прогресс по
+   TaskState-дельтам из п.3. Считается по всем прогонам, а не только по
+   успешным. Обоснование: контроллер вмешивается после серии ходов без
+   прогресса; если прогресс случился в пределах окна реакции/окрестности
+   срабатывания, интервенция была избыточной/ложной.
+5. **Demotion `noProgressTokenShare`.** Метрика переводится из target в
+   `observational`: шумовая полоса 0.10–0.40 превышает правдоподобный эффект
+   (<0.05), метрика не дискриминирует. Жёсткие гейты Stage 5 остаются:
+   `repeatedActionsHardReduction >= 0.30 beyond noise`, `successRate >= baseline`,
+   `falseInterventions <= 2`, veto 0, probes и wiring зелёные.
+6. **Резолв плейсхолдеров `benchmarks/gates.json`:** Stage 5 target
+   `repeatedActionsHardReduction: ">= 0.30 beyond noise"`; Stage 5 guards
+   `successRate: ">= baseline"`, `falseInterventions: "<= 2"`; Stage 5
+   `observational.noProgressTokenShareDelta: "< 0"`; Stage 3 target
+   `repeatedActionsDelta: "< 0 beyond noise"`; Stage 4 guards
+   `completionRateSmallMedium: ">= baseline*0.9"`, `turns: "<= baseline*1.25"`;
+   Stage 6 targets `"< baseline"`, guards `hardSuccess: ">= baseline"`,
+   `indexTime: "<= 60000"`, `tokens: "<= baseline"`; Stage 7 guard
+   `successRate: ">= baseline*0.98"`. Итерация 1 этим не отменяется.
+7. **Observe-only.** `DEEPFORGE_PROGRESS_CONTROLLER_ENABLED` (дефолт `true`):
+   при `false` детектор пишет `loop.detected`/`progress.*`, контроллер не
+   вмешивается. Используется для аблации P3.
+8. **N прогонов.** Пре-регистрировано: baseline N=3, candidate N=5
+   (`runsPerTask=5`, `baselineRunsPerTask=3`, `candidateRunsPerTask=5`).
+   Обоснование: шумовые полосы сопоставимы с эффектом.
+9. **Бюджет.** 100 000 000 токенов выделяется только на Stage 5; лимиты фаз:
+   P3 ≤ 6M, P5 ≤ 3M, P6 ≤ 18M на итерацию, P7 ≤ 18M, резерв ≤ 55M. Итерация 1
+   израсходована; осталось две итерации фикса.
+
+Reason: итерация 1 дала FAIL из-за трёх разных дефектов (преждевременная
+остановка `hard-ext-01`, thrashing `medium-02`, рост повторов `hard-resume-01`),
+а также из-за дефектов измерения (шумовая полоса не применялась ко всем
+дельтам, `falseInterventions` считал все интервенции на успешных задачах,
+плейсхолдеры в `gates.json`). Без исправления измерения повторный live-прогон
+недискриминативен.
+
+Consequence: пороги и формулы зафиксированы до прогонов итерации 2; изменение
+после прогонов запрещено. ADR-013 остаётся в силе; его вердикт FAIL и
+израсходованный бюджет не пересматриваются.

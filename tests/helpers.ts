@@ -82,6 +82,7 @@ export function makeAgent(opts: {
   policies?: Partial<Record<import("../src/types.js").PermissionCategory, import("../src/types.js").PermissionPolicy>>;
   progress?: {
     enabled: boolean;
+    controllerEnabled?: boolean;
     maxStepsWithoutProgress: number;
     maxTokensWithoutProgress: number;
     loopWindow?: number;

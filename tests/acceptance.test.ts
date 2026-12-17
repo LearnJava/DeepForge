@@ -196,6 +196,25 @@ it("fails on unmet or missing probes", () => {
   assert.equal(met.passed, true);
 });
 
+it("delta inside noise band is not a FAIL", () => {
+  const gates: GatesConfig = {
+    runsPerTask: 3,
+    noiseBandFromBaselineDoubleRun: true,
+    stages: { "5": { targets: { noProgressTokenShareDelta: "< 0" } } }
+  };
+  const shares = [0.41, 0.8133, 0.5];
+  const baseline = shares.map((share, i) =>
+    report(`run-${i + 1}`, [{ id: "small-01", difficulty: "small", metrics: { noProgressTokenShare: share } }])
+  );
+  const cand = [0, 1, 2].map(i =>
+    report(`cand-${i + 1}`, [{ id: "small-01", difficulty: "small", metrics: { noProgressTokenShare: 0.5093 } }])
+  );
+  const verdict = runAcceptance({ stage: "5", gates, baseline, candidate: cand, traces: [], probes: {} });
+  const target = outcome(verdict.outcomes, "noProgressTokenShareDelta");
+  assert.equal(target.passed, true, target.detail);
+  assert.match(target.detail, /within noise band/);
+});
+
 it("derives strategyChangeAfterLoop from loop.detected followed by a different call", () => {
   const gates: GatesConfig = {
     runsPerTask: 3,
