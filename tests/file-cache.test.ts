@@ -33,7 +33,10 @@ test("hit on unchanged hash", async () => {
   assert.equal(result.status, "completed");
   const toolMessages = provider.requests[2]!.messages.filter(m => m.role === "tool");
   assert.equal(toolMessages.length, 2);
-  assert.equal(toolMessages[1]!.content, toolMessages[0]!.content);
+  // Unchanged inspected file is not re-read: explicit notice instead of a
+  // duplicate copy of the content (which the repeated-actions metric counted).
+  assert.notEqual(toolMessages[1]!.content, toolMessages[0]!.content);
+  assert.match(toolMessages[1]!.content ?? "", /Not re-read: src\/a\.ts/);
 
   const { events } = await readTrace(new SessionStore(ws).sessionPath("cache-hit", "trace.jsonl"));
   const hits = events.filter(e => e.type === "file.cache_hit");

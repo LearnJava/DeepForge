@@ -95,7 +95,9 @@ test("stale cache must miss after edit", async () => {
   const toolMessages = provider.requests[3]!.messages.filter(m => m.role === "tool");
   assert.equal(toolMessages.length, 3);
   assert.match(toolMessages[0]!.content ?? "", /v1/);
-  assert.match(toolMessages[1]!.content ?? "", /v1/);
+  // Cache hit on unchanged inspected file is served as an explicit Not re-read
+  // notice (Stage 5 P4.3), not a duplicate content body.
+  assert.match(toolMessages[1]!.content ?? "", /Not re-read: src\/a\.ts/);
   assert.match(toolMessages[2]!.content ?? "", /v2/);
 
   const { events } = await readTrace(new SessionStore(ws).sessionPath("cache-stale", "trace.jsonl"));
