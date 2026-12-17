@@ -1,0 +1,133 @@
+diff --git a/command.go b/command.go
+index c05fed4..64a9c2e 100644
+--- a/command.go
++++ b/command.go
+@@ -824,6 +824,18 @@ func (c *Command) Traverse(args []string) (*Command, []string, error) {
+ 
+ 	for i, arg := range args {
+ 		switch {
++		// "--" terminates the flags: everything after it is a positional
++		// argument and can therefore never be interpreted as a subcommand.
++		// See https://github.com/spf13/cobra/issues/2528
++		case arg == "--":
++			if !inFlag {
++				return c, args, nil
++			}
++			// A flag is waiting for its value, and "--" is that value as far
++			// as pflag is concerned, so keep looking for a subcommand.
++			inFlag = false
++			flags = append(flags, arg)
++			continue
+ 		// A long flag with a space separated value
+ 		case strings.HasPrefix(arg, "--") && !strings.Contains(arg, "="):
+ 			// TODO: this isn't quite right, we should really check ahead for 'true' or 'false'
+diff --git a/command_test.go b/command_test.go
+index a86e57f..4433bf0 100644
+--- a/command_test.go
++++ b/command_test.go
+@@ -2420,6 +2420,71 @@ func TestTraverseWithTwoSubcommands(t *testing.T) {
+ 	}
+ }
+ 
++// TestTraverseChildrenArgsAfterDashDash checks that arguments following the
++// "--" delimiter are always treated as positional arguments and are never
++// interpreted as subcommand names when TraverseChildren is enabled.
++// See https://github.com/spf13/cobra/issues/2528
++func TestTraverseChildrenArgsAfterDashDash(t *testing.T) {
++	tests := []struct {
++		name         string
++		args         []string
++		expectedCmd  string
++		expectedArgs []string
++	}{
++		{
++			name:         "positional args after the delimiter are not subcommands",
++			args:         []string{"--", "literal", "child"},
++			expectedCmd:  "root",
++			expectedArgs: []string{"literal", "child"},
++		},
++		{
++			name:         "delimiter without trailing args",
++			args:         []string{"--"},
++			expectedCmd:  "root",
++			expectedArgs: []string{},
++		},
++		{
++			name:         "flags before the delimiter are still parsed",
++			args:         []string{"--bool", "--", "child"},
++			expectedCmd:  "root",
++			expectedArgs: []string{"child"},
++		},
++		{
++			name:         "subcommand before the delimiter is still traversed",
++			args:         []string{"child", "--", "literal"},
++			expectedCmd:  "child",
++			expectedArgs: []string{"literal"},
++		},
++	}
++
++	for _, tc := range tests {
++		t.Run(tc.name, func(t *testing.T) {
++			var calledCmd string
++			var calledArgs []string
++			record := func(c *Command, args []string) {
++				calledCmd = c.Name()
++				calledArgs = args
++			}
++
++			rootCmd := &Command{Use: "root", TraverseChildren: true, Run: record}
++			rootCmd.Flags().Bool("bool", false, "")
++			childCmd := &Command{Use: "child", Run: record}
++			rootCmd.AddCommand(childCmd)
++
++			if _, err := executeCommand(rootCmd, tc.args...); err != nil {
++				t.Fatalf("Unexpected error: %v", err)
++			}
++
++			if calledCmd != tc.expectedCmd {
++				t.Errorf("Expected command %q to be executed, got %q", tc.expectedCmd, calledCmd)
++			}
++			if strings.Join(calledArgs, " ") != strings.Join(tc.expectedArgs, " ") {
++				t.Errorf("Expected args %v, got %v", tc.expectedArgs, calledArgs)
++			}
++		})
++	}
++}
++
+ // TestUpdateName checks if c.Name() updates on changed c.Use.
+ // Related to https://github.com/spf13/cobra/pull/422#discussion_r143918343.
+ func TestUpdateName(t *testing.T) {
+diff --git a/test_out.txt b/test_out.txt
+new file mode 100644
+index 0000000..ab4e1bb
+--- /dev/null
++++ b/test_out.txt
+@@ -0,0 +1,25 @@
++=== RUN   TestTraverseWithParentFlags
++--- PASS: TestTraverseWithParentFlags (0.00s)
++=== RUN   TestTraverseNoParentFlags
++--- PASS: TestTraverseNoParentFlags (0.00s)
++=== RUN   TestTraverseWithBadParentFlags
++--- PASS: TestTraverseWithBadParentFlags (0.00s)
++=== RUN   TestTraverseWithBadChildFlag
++--- PASS: TestTraverseWithBadChildFlag (0.00s)
++=== RUN   TestTraverseWithTwoSubcommands
++--- PASS: TestTraverseWithTwoSubcommands (0.00s)
++=== RUN   TestTraverseChildrenArgsAfterDashDash
++=== RUN   TestTraverseChildrenArgsAfterDashDash/positional_args_after_the_delimiter_are_not_subcommands
++    command_test.go:2479: Expected command "root" to be executed, got "child"
++    command_test.go:2482: Expected args [literal child], got []
++=== RUN   TestTraverseChildrenArgsAfterDashDash/delimiter_without_trailing_args
++=== RUN   TestTraverseChildrenArgsAfterDashDash/flags_before_the_delimiter_are_still_parsed
++=== RUN   TestTraverseChildrenArgsAfterDashDash/subcommand_before_the_delimiter_is_still_traversed
++--- FAIL: TestTraverseChildrenArgsAfterDashDash (0.06s)
++    --- FAIL: TestTraverseChildrenArgsAfterDashDash/positional_args_after_the_delimiter_are_not_subcommands (0.01s)
++    --- PASS: TestTraverseChildrenArgsAfterDashDash/delimiter_without_trailing_args (0.02s)
++    --- PASS: TestTraverseChildrenArgsAfterDashDash/flags_before_the_delimiter_are_still_parsed (0.02s)
++    --- PASS: TestTraverseChildrenArgsAfterDashDash/subcommand_before_the_delimiter_is_still_traversed (0.01s)
++FAIL
++FAIL	github.com/spf13/cobra	1.357s
++FAIL
+
+warning: in the working copy of 'command_test.go', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'test_out.txt', LF will be replaced by CRLF the next time Git touches it

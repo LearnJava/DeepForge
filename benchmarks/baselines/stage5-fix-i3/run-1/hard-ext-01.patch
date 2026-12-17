@@ -1,0 +1,168 @@
+diff --git a/command.go b/command.go
+index c05fed4..48ce259 100644
+--- a/command.go
++++ b/command.go
+@@ -824,6 +824,11 @@ func (c *Command) Traverse(args []string) (*Command, []string, error) {
+ 
+ 	for i, arg := range args {
+ 		switch {
++		// "--" terminates flag parsing: everything that follows it is a
++		// positional argument and must never be treated as a subcommand.
++		// This matches the behavior of Find and stripFlags.
++		case arg == "--":
++			return c, args, nil
+ 		// A long flag with a space separated value
+ 		case strings.HasPrefix(arg, "--") && !strings.Contains(arg, "="):
+ 			// TODO: this isn't quite right, we should really check ahead for 'true' or 'false'
+diff --git a/command_test.go b/command_test.go
+index a86e57f..bbdad6c 100644
+--- a/command_test.go
++++ b/command_test.go
+@@ -2420,6 +2420,104 @@ func TestTraverseWithTwoSubcommands(t *testing.T) {
+ 	}
+ }
+ 
++// TestTraverseWithDoubleDash checks that args following the "--" delimiter are
++// treated as positional arguments and are never traversed as subcommand names.
++// Related to https://github.com/spf13/cobra/issues/2528.
++func TestTraverseWithDoubleDash(t *testing.T) {
++	rootCmd := &Command{Use: "root", TraverseChildren: true}
++
++	childCmd := &Command{Use: "child"}
++	rootCmd.AddCommand(childCmd)
++
++	c, args, err := rootCmd.Traverse([]string{"--", "literal", "child"})
++	if err != nil {
++		t.Fatalf("Unexpected error: %v", err)
++	}
++	if c.Name() != rootCmd.Name() {
++		t.Errorf("Expected command: %q, got: %q", rootCmd.Name(), c.Name())
++	}
++	expectedArgs := []string{"--", "literal", "child"}
++	if !reflect.DeepEqual(args, expectedArgs) {
++		t.Errorf("Expected args: %q, got: %q", expectedArgs, args)
++	}
++}
++
++// TestTraverseChildrenWithArgsAfterDoubleDash checks that tokens after the "--"
++// delimiter are passed to the parent command as positional arguments instead of
++// invoking a subcommand with the same name.
++// Related to https://github.com/spf13/cobra/issues/2528.
++func TestTraverseChildrenWithArgsAfterDoubleDash(t *testing.T) {
++	tests := []struct {
++		name         string
++		args         []string
++		expectedRun  string
++		expectedArgs []string
++	}{
++		{
++			name:         "root command with args after delimiter",
++			args:         []string{"--", "literal", "child"},
++			expectedRun:  "root",
++			expectedArgs: []string{"literal", "child"},
++		},
++		{
++			name:         "subcommand with args after delimiter",
++			args:         []string{"child", "--", "literal", "subchild"},
++			expectedRun:  "child",
++			expectedArgs: []string{"literal", "subchild"},
++		},
++		{
++			name:         "flags before delimiter are still parsed",
++			args:         []string{"--str", "ok", "--", "child"},
++			expectedRun:  "root",
++			expectedArgs: []string{"child"},
++		},
++	}
++
++	for _, tc := range tests {
++		t.Run(tc.name, func(t *testing.T) {
++			var ran string
++			var gotArgs []string
++			record := func(name string) func(*Command, []string) {
++				return func(_ *Command, args []string) {
++					ran = name
++					gotArgs = args
++				}
++			}
++
++			rootCmd := &Command{
++				Use:              "root",
++				TraverseChildren: true,
++				Args:             ArbitraryArgs,
++				Run:              record("root"),
++			}
++			rootCmd.Flags().String("str", "", "")
++
++			childCmd := &Command{
++				Use:  "child",
++				Args: ArbitraryArgs,
++				Run:  record("child"),
++			}
++			subChildCmd := &Command{
++				Use:  "subchild",
++				Args: ArbitraryArgs,
++				Run:  record("subchild"),
++			}
++			childCmd.AddCommand(subChildCmd)
++			rootCmd.AddCommand(childCmd)
++
++			if _, err := executeCommand(rootCmd, tc.args...); err != nil {
++				t.Fatalf("Unexpected error: %v", err)
++			}
++			if ran != tc.expectedRun {
++				t.Errorf("Expected command %q to run, got %q", tc.expectedRun, ran)
++			}
++			if !reflect.DeepEqual(gotArgs, tc.expectedArgs) {
++				t.Errorf("Expected args %q, got %q", tc.expectedArgs, gotArgs)
++			}
++		})
++	}
++}
++
+ // TestUpdateName checks if c.Name() updates on changed c.Use.
+ // Related to https://github.com/spf13/cobra/pull/422#discussion_r143918343.
+ func TestUpdateName(t *testing.T) {
+diff --git a/fmt-out.txt b/fmt-out.txt
+new file mode 100644
+index 0000000..01ee7a7
+--- /dev/null
++++ b/fmt-out.txt
+@@ -0,0 +1,3 @@
++args.go
++cobra.go
++command.go
+diff --git a/test-out.txt b/test-out.txt
+new file mode 100644
+index 0000000..24c8126
+--- /dev/null
++++ b/test-out.txt
+@@ -0,0 +1,22 @@
++=== RUN   TestTraverseWithParentFlags
++--- PASS: TestTraverseWithParentFlags (0.00s)
++=== RUN   TestTraverseNoParentFlags
++--- PASS: TestTraverseNoParentFlags (0.00s)
++=== RUN   TestTraverseWithBadParentFlags
++--- PASS: TestTraverseWithBadParentFlags (0.00s)
++=== RUN   TestTraverseWithBadChildFlag
++--- PASS: TestTraverseWithBadChildFlag (0.00s)
++=== RUN   TestTraverseWithTwoSubcommands
++--- PASS: TestTraverseWithTwoSubcommands (0.00s)
++=== RUN   TestTraverseWithDoubleDash
++--- PASS: TestTraverseWithDoubleDash (0.00s)
++=== RUN   TestTraverseChildrenWithArgsAfterDoubleDash
++=== RUN   TestTraverseChildrenWithArgsAfterDoubleDash/root_command_with_args_after_delimiter
++=== RUN   TestTraverseChildrenWithArgsAfterDoubleDash/subcommand_with_args_after_delimiter
++=== RUN   TestTraverseChildrenWithArgsAfterDoubleDash/flags_before_delimiter_are_still_parsed
++--- PASS: TestTraverseChildrenWithArgsAfterDoubleDash (0.05s)
++    --- PASS: TestTraverseChildrenWithArgsAfterDoubleDash/root_command_with_args_after_delimiter (0.02s)
++    --- PASS: TestTraverseChildrenWithArgsAfterDoubleDash/subcommand_with_args_after_delimiter (0.02s)
++    --- PASS: TestTraverseChildrenWithArgsAfterDoubleDash/flags_before_delimiter_are_still_parsed (0.01s)
++PASS
++ok  	github.com/spf13/cobra	1.407s
+diff --git a/vet-out.txt b/vet-out.txt
+new file mode 100644
+index 0000000..e69de29
+
+warning: in the working copy of 'fmt-out.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'test-out.txt', LF will be replaced by CRLF the next time Git touches it

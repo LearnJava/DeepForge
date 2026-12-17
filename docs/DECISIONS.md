@@ -195,3 +195,54 @@ Consequence: пороги `gates.json`, формулы ADR-013/014 и верди
 2 344 289–2 617 434 на прогон). Остальные фазы (P4=0, P5=3M, P6=18M на
 итерацию, P7=18M, резерв) — по прежним лимитам, если владелец отдельно не
 изменит их.
+
+
+## ADR-016: Stage 5 fix STOP — 3 итерации L3 без PASS, пересмотр подхода
+
+Decision (2026-12-17, по стоп-правилу Stage 5 fix): остановить fix-итерации
+Stage 5 после трёх L3 FAIL подряд; Stage 5 по L3 **не принят**, P7 и
+остальные этапы не запускать до решения владельца о пересмотре подхода/
+гейтов Stage 5 (см. docs/questions/S5-STOP.md).
+
+Reason:
+1. Итерация 1 — FAIL (исходный S5-REVIEW), итерация 2 — FAIL
+   (successRate 0.6667 < 0.7778, 
+epeatedActionsHardReduction -0.2500),
+   итерация 3 — FAIL (successRate 0.6667 < 0.7778,
+   
+epeatedActionsHardReduction -0.6000). Probes, wiring
+   (strategyChangeAfterLoop: 5 в i2, 13 в i3), veto (0),
+   falseInterventions (1 <= 2), observational 
+oProgressTokenShare —
+   PASS; не проходят два жёстких гейта.
+2. 
+epeatedActionsHardReduction >= 0.30 beyond noise с шумовой полосой
+   max-min по baseline на малом целом счётчике математически недостижим:
+   в i3 baseline Hard repeatedActions [4,11,5] (медиана 5, noise 7,
+   относительный шум 1.4) требует candidateMedian < -3.5; в i2
+   [11,12,13] (медиана 12, noise 2) требует < 6.4, при этом
+   hard-lumen-01 manual-gated не решается ни в baseline, ни в candidate,
+   а hard-resume-01 содержит легитимные post-kill re-read, которые
+   считаются 
+epeatedActions.
+3. successRate >= baseline (7/9): hard-lumen-01 и medium-03 не решаются
+   в baseline (0/3), максимум candidate 7/9; флапинг small-01/02/03 и
+   hard-ext-01 вызван не Stage 5 (cmd.exe vs заявленный PowerShell,
+   pre-existing красные тесты фикстур, git stash собственного фикса в
+   smoke), при veto=0 и falseInterventions=1. P4-фиксы устранили
+   преждевременный stalled, thrashing medium-02 (0/3 → 3/3/…), снизили
+   hard-lumen повторы (6–11 → 1–2), дали wiring и falseInterventions<=2,
+   но не могут изменить пре-регистрированные пороги/шум.
+4. Потрачено: P3 7 378 501 + P5 2 298 523 + P6 i2 20 981 137 + P6 i3
+   20 762 455 = 51 420 616 токенов (P1/P2/P4 — 0; историческая итерация 1
+   ≈9.10M; всего ≈60.5M из 100M). Дальнейшие live-прогоны без нового ADR
+   и решения владельца запрещены.
+
+Consequence: Stage 5 остаётся FAIL/BLOCKED по L3; enchmarks/gates.json,
+task JSON и промпты после P1 не менялись, вердикт итерации 1 не отменён.
+Владельцу предложены варианты в docs/questions/S5-STOP.md: (A) пересмотр
+целей/шумовой полосы/агрегации Stage 5 через новый ADR до прогонов,
+(B) отдельная задача на устранение не-Stage-5 флапинга (shell/фикстуры),
+(C) зафиксировать Stage 5 BLOCKED/частично принятый по L2. Все артефакты
+итераций 2–3 сохранены в enchmarks/reviews/stage-5-i{2,3}/ и
+enchmarks/baselines/stage5-fix-i{2,3}/.
