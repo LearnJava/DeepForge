@@ -596,3 +596,10 @@ espects cooldown,
 - 	ests/loop-detection.test.ts: changed file re-read is not a loop,
   productive read-search alternation not flagged,
   distinct ranges are not parameter drift; signals для всех типов.
+
+
+## Stage 5 fix P4.3 (2026-12-17)
+- 	ests/controller.test.ts: 
+ecords failed attempt with lesson,
+  strategy change preserves plan and inspected files,
+  locks re-read of unchanged inspected file after strategy change.
