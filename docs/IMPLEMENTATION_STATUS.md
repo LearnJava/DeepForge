@@ -1533,3 +1533,17 @@ kill-resume `wait()` race after `kill()` (exit listener attached at spawn).
 
 ### Следующий шаг
 P2 — офлайн-диагностика сохранённых трейсов (`docs/s5-diagnosis`).
+
+
+## Stage 5 fix — P2 офлайн-диагностика (2026-12-17)
+
+Ветка docs/s5-diagnosis. Добавлен enchmarks/reviews/stage-5/diagnosis.md:
+таблица всех 170 loop.detected (candidate c1–c3 + baseline b1), точное
+условие остановки hard-ext-01 (3/3: stalled по токенам на 2–3 ходу,
+stop_stalled при stepsWithoutProgress=12=2×6, план пуст, бюджет 79–215k/2M),
+гипотезы H1–H7 с доказательствами (H1 нет, H2 да, H3 да в части контекста,
+H4 нет, H5 да, H6 нет, H7 да частично) и ранжированные причины. src/ и
+gates.json не менялись. Live-прогон: не выполнялся (0 токенов).
+
+### Следующий шаг
+P3 — аблация «детектор без контроллера» (N=3, лимит 6M).
