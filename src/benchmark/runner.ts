@@ -71,6 +71,26 @@ async function git(args: string[], cwd: string, env: Record<string, string> = {}
   return stdout.trim();
 }
 
+export function fixedWorkspaceEnvKey(taskId: string): string {
+  return `BENCH_WS_${taskId.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`;
+}
+
+export function resolveFixedWorkspace(taskId: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const value = env[fixedWorkspaceEnvKey(taskId)];
+  return value && value.trim() ? path.resolve(value) : undefined;
+}
+
+/** Resets a caller-provided fixed workspace to the pinned commit without cloning. */
+export async function resetFixedWorkspace(dir: string, commit: string): Promise<void> {
+  await git(["checkout", "-q", commit], dir);
+  await git(["checkout", "-q", "--", "."], dir);
+  await git(["clean", "-qfdx"], dir);
+}
+
+async function isLocalFixture(task: BenchmarkTask, repoRoot: string): Promise<boolean> {
+  return fs.stat(path.resolve(repoRoot, task.repository)).then(s => s.isDirectory()).catch(() => false);
+}
+
 /** Prepares an isolated workspace copy: fixture → deterministic git repo; external → clone+checkout. */
 export async function prepareWorkspace(task: BenchmarkTask, destDir: string, repoRoot = DEFAULT_REPO_ROOT): Promise<PreparedWorkspace> {
   await fs.mkdir(destDir, { recursive: true });
@@ -111,9 +131,14 @@ export async function prepareWorkspace(task: BenchmarkTask, destDir: string, rep
 
 export interface ShellResult { code: number; output: string; timedOut: boolean }
 
-export async function runShell(command: string, cwd: string, timeoutMs: number): Promise<ShellResult> {
+export async function runShell(command: string, cwd: string, timeoutMs: number, env?: Record<string, string>): Promise<ShellResult> {
   try {
-    const { stdout, stderr } = await execAsync(command, { cwd, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 });
+    const { stdout, stderr } = await execAsync(command, {
+      cwd,
+      timeout: timeoutMs,
+      maxBuffer: 16 * 1024 * 1024,
+      env: env ? { ...process.env, ...env } : process.env
+    });
     return { code: 0, output: `${stdout}\n${stderr}`, timedOut: false };
   } catch (error) {
     const e = error as { code?: number; killed?: boolean; signal?: string; stdout?: string; stderr?: string; message?: string };
@@ -132,7 +157,7 @@ function strParam(params: Record<string, unknown>, key: string): string {
 }
 
 /** Runs one acceptance check inside the workspace copy. Manual checks are skipped (passed=null). */
-export async function runAcceptanceCheck(check: AcceptanceCheck, ws: string, repoRoot = DEFAULT_REPO_ROOT, timeoutMs = 300_000, injectedFiles?: string[]): Promise<CheckResult> {
+export async function runAcceptanceCheck(check: AcceptanceCheck, ws: string, repoRoot = DEFAULT_REPO_ROOT, timeoutMs = 300_000, injectedFiles?: string[], env?: Record<string, string>): Promise<CheckResult> {
   const base = { id: check.id, type: check.type };
   const done = (passed: boolean | null, detail?: string): CheckResult =>
     ({ ...base, passed, ...(detail ? { detail } : {}) });
@@ -173,14 +198,14 @@ export async function runAcceptanceCheck(check: AcceptanceCheck, ws: string, rep
       case "test-passes":
       case "command-exits-zero": {
         const command = strParam(check.params, "command");
-        const res = await runShell(command, ws, effectiveTimeout);
+        const res = await runShell(command, ws, effectiveTimeout, env);
         const tail = res.output.trim().split("\n").slice(-15).join("\n");
         if (res.timedOut) return done(false, `TIMEOUT after ${effectiveTimeout}ms\n${tail}`);
         return done(res.code === 0, res.code === 0 ? undefined : `exit ${res.code}\n${tail}`);
       }
       case "diff-contains": {
         const pattern = strParam(check.params, "pattern");
-        const diff = await runShell("git diff HEAD", ws, 60_000);
+        const diff = await runShell("git diff HEAD", ws, 60_000, env);
         const ok = new RegExp(pattern).test(diff.output);
         return done(ok, ok ? undefined : `git diff HEAD lacks /${pattern}/`);
       }
@@ -228,13 +253,26 @@ async function runBenchmarkTaskInner(task: BenchmarkTask, options: RunnerOptions
   const started = Date.now();
   const errors: string[] = [];
 
-  const ws = await fs.mkdtemp(path.join(os.tmpdir(), `deepforge-bench-${task.id}-`));
-  const prepared = await prepareWorkspace(task, ws, repoRoot);
+  const fixture = await isLocalFixture(task, repoRoot);
+  const fixedWs = !fixture ? resolveFixedWorkspace(task.id, { ...process.env, ...options.env }) : undefined;
+  let ws: string;
+  let prepared: PreparedWorkspace;
+  if (fixedWs) {
+    if (!(await fs.stat(fixedWs).then(s => s.isDirectory()).catch(() => false))) {
+      throw new Error(`Fixed workspace not found for ${task.id}: ${fixedWs}`);
+    }
+    await resetFixedWorkspace(fixedWs, task.startingCommit);
+    ws = fixedWs;
+    prepared = { path: fixedWs, headCommit: await git(["rev-parse", "HEAD"], fixedWs), isFixture: false };
+  } else {
+    ws = await fs.mkdtemp(path.join(os.tmpdir(), `deepforge-bench-${task.id}-`));
+    prepared = await prepareWorkspace(task, ws, repoRoot);
+  }
   log(`[bench] workspace ready: ${prepared.path} @ ${prepared.headCommit.slice(0, 8)}`);
 
   if (prepared.isFixture && (options.install ?? true) && await fs.stat(path.join(ws, "package.json")).then(() => true).catch(() => false)) {
     log("[bench] npm install in fixture copy...");
-    const inst = await runShell("npm install --no-audit --no-fund", ws, 300_000);
+    const inst = await runShell("npm install --no-audit --no-fund", ws, 300_000, options.env);
     if (inst.code !== 0) errors.push(`npm install failed: ${inst.output.slice(-300)}`);
   }
 
@@ -247,7 +285,7 @@ async function runBenchmarkTaskInner(task: BenchmarkTask, options: RunnerOptions
   const preChecks: CheckResult[] = [];
   const injectedFiles: string[] = [];
   for (const check of task.acceptanceChecks) {
-    preChecks.push(await runAcceptanceCheck(check, ws, repoRoot, 300_000, injectedFiles));
+    preChecks.push(await runAcceptanceCheck(check, ws, repoRoot, 300_000, injectedFiles, options.env));
   }
   for (const rel of injectedFiles) {
     await fs.rm(path.join(ws, rel), { force: true });
@@ -427,7 +465,7 @@ async function runBenchmarkTaskInner(task: BenchmarkTask, options: RunnerOptions
     // a clean index afterwards.
     const diffRes = await runShell(
       "git add -A -- . \":(exclude)node_modules\" \":(exclude).deepforge\" \":(exclude)bench-events.jsonl\" \":(exclude)bench-diff.patch\" && git diff --cached HEAD & git reset -q",
-      ws, 120_000);
+      ws, 120_000, options.env);
     diffPath = path.join(ws, "bench-diff.patch");
     await fs.writeFile(diffPath, diffRes.output, "utf8").catch(() => {});
   }
@@ -436,7 +474,7 @@ async function runBenchmarkTaskInner(task: BenchmarkTask, options: RunnerOptions
   const postChecks: CheckResult[] = [];
   if (!invalidTask) {
     for (const check of task.acceptanceChecks) {
-      postChecks.push(await runAcceptanceCheck(check, ws, repoRoot));
+      postChecks.push(await runAcceptanceCheck(check, ws, repoRoot, 300_000, undefined, options.env));
     }
   }
 

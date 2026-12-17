@@ -164,6 +164,7 @@ test("Agent.run emits progressScore per turn and progress.stalled", async () => 
 test("loads progress config from env with defaults", () => {
   const saved = {
     enabled: process.env.DEEPFORGE_PROGRESS_ENABLED,
+    controller: process.env.DEEPFORGE_PROGRESS_CONTROLLER_ENABLED,
     steps: process.env.DEEPFORGE_PROGRESS_MAX_STEPS_WITHOUT_PROGRESS,
     tokens: process.env.DEEPFORGE_PROGRESS_MAX_TOKENS_WITHOUT_PROGRESS,
     loopWindow: process.env.DEEPFORGE_PROGRESS_LOOP_WINDOW,
@@ -172,6 +173,7 @@ test("loads progress config from env with defaults", () => {
   };
   try {
     delete process.env.DEEPFORGE_PROGRESS_ENABLED;
+    delete process.env.DEEPFORGE_PROGRESS_CONTROLLER_ENABLED;
     delete process.env.DEEPFORGE_PROGRESS_MAX_STEPS_WITHOUT_PROGRESS;
     delete process.env.DEEPFORGE_PROGRESS_MAX_TOKENS_WITHOUT_PROGRESS;
     delete process.env.DEEPFORGE_PROGRESS_LOOP_WINDOW;
@@ -180,6 +182,7 @@ test("loads progress config from env with defaults", () => {
     const defaults = loadConfig();
     assert.deepEqual(defaults.progress, {
       enabled: true,
+      controllerEnabled: true,
       maxStepsWithoutProgress: 6,
       maxTokensWithoutProgress: 20_000,
       loopWindow: 6,
@@ -187,6 +190,7 @@ test("loads progress config from env with defaults", () => {
       maxRevisitCount: 3
     });
     process.env.DEEPFORGE_PROGRESS_ENABLED = "false";
+    process.env.DEEPFORGE_PROGRESS_CONTROLLER_ENABLED = "false";
     process.env.DEEPFORGE_PROGRESS_MAX_STEPS_WITHOUT_PROGRESS = "4";
     process.env.DEEPFORGE_PROGRESS_MAX_TOKENS_WITHOUT_PROGRESS = "5000";
     process.env.DEEPFORGE_PROGRESS_LOOP_WINDOW = "8";
@@ -195,6 +199,7 @@ test("loads progress config from env with defaults", () => {
     const custom = loadConfig();
     assert.deepEqual(custom.progress, {
       enabled: false,
+      controllerEnabled: false,
       maxStepsWithoutProgress: 4,
       maxTokensWithoutProgress: 5000,
       loopWindow: 8,
@@ -204,6 +209,7 @@ test("loads progress config from env with defaults", () => {
   } finally {
     for (const [key, value] of [
       ["DEEPFORGE_PROGRESS_ENABLED", saved.enabled],
+      ["DEEPFORGE_PROGRESS_CONTROLLER_ENABLED", saved.controller],
       ["DEEPFORGE_PROGRESS_MAX_STEPS_WITHOUT_PROGRESS", saved.steps],
       ["DEEPFORGE_PROGRESS_MAX_TOKENS_WITHOUT_PROGRESS", saved.tokens],
       ["DEEPFORGE_PROGRESS_LOOP_WINDOW", saved.loopWindow],

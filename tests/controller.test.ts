@@ -103,6 +103,40 @@ test("Agent.run stops with stalled status after critical no-progress windows", a
   if (task.status === "ok") assert.ok(task.state.nextAction.length > 0);
 });
 
+test("observe-only detects but does not intervene", async () => {
+  const ws = await tempWorkspace();
+  await fs.writeFile(path.join(ws, "a.txt"), Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join("\n"));
+  const provider = new ScriptedProvider([
+    toolCallResult([{ id: "c1", name: "read_file", arguments: JSON.stringify({ path: "a.txt", offset: 1, limit: 10 }) }]),
+    toolCallResult([{ id: "c2", name: "read_file", arguments: JSON.stringify({ path: "a.txt", offset: 5, limit: 10 }) }]),
+    textResult("done")
+  ]);
+  const { agent } = makeAgent({
+    provider,
+    workspace: ws,
+    tools: createFsTools(),
+    traceEnabled: true,
+    progress: {
+      enabled: true,
+      controllerEnabled: false,
+      maxStepsWithoutProgress: 6,
+      maxTokensWithoutProgress: 100_000
+    }
+  });
+  const result = await agent.run("task", "observe-only");
+  assert.equal(result.status, "completed");
+  const { events } = await readTrace(new SessionStore(ws).sessionPath("observe-only", "trace.jsonl"));
+  const detected = events.filter(e => e.type === "loop.detected");
+  assert.ok(detected.length >= 1);
+  assert.ok(detected.every(e => e.payload.controllerStrategy === undefined && e.payload.nextAction === undefined));
+  const task = await new TaskStore(ws).loadTaskState("observe-only");
+  assert.equal(task.status, "ok");
+  if (task.status === "ok") {
+    assert.equal(task.state.failedAttempts.length, 0);
+    assert.equal(task.state.nextAction, "");
+  }
+});
+
 test("Agent.run records lesson and blocks cosmetic drift after loop.detected", async () => {
   const ws = await tempWorkspace();
   for (const name of ["a.txt", "b.txt", "c.txt"]) {

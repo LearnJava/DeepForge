@@ -135,7 +135,7 @@ export interface AgentOptions {
     allowedCommands?: string[];
   };
   /** Progress tracking / stall detection (Stage 5.1) and loop detection (5.2); config.progress. */
-  progress?: ProgressConfig & Partial<LoopDetectionConfig>;
+  progress?: ProgressConfig & Partial<LoopDetectionConfig> & { controllerEnabled?: boolean };
   /** Project/Error Memory (Stage 7.1); config.memory. */
   memory?: { enabled: boolean };
   /** Multi-level project cache (Stage 7.2); config.cache. */
@@ -369,7 +369,7 @@ export class Agent {
           maxRevisitCount: progressOptions?.maxRevisitCount ?? DEFAULT_LOOP_DETECTION_CONFIG.maxRevisitCount
         }, this.options.loopRepeatLimit)
       : undefined;
-    const controller = progressConfig.enabled
+    const controller = progressConfig.enabled && progressOptions?.controllerEnabled !== false
       ? new NextActionController({
           maxStepsWithoutProgress: progressConfig.maxStepsWithoutProgress,
           maxCriticalWindows: 2

@@ -564,3 +564,14 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 272 tot
   `LoopDetector`; интервенции контроллера — 5.3.
 - `git_status`/`git_diff` без тестов; cli/repl ком-анды кроме headless
   не покрыты процессными тестами.
+
+
+## Stage 5 fix P1 (2026-12-17)
+- `tests/benchmark.test.ts`: `uses fixed workspace when env provided`,
+  `resets fixed workspace between runs`, `falls back to temp when env absent`,
+  `passes build env to child and checks`, `intervention far from any progress is not false`;
+  обновлён `computes ADR-013 progress share and false interventions from artifacts`
+  под ADR-014 (prompt-токены, TaskState-дельта, окно ложной интервенции).
+- `tests/acceptance.test.ts`: `delta inside noise band is not a FAIL`.
+- `tests/controller.test.ts`: `observe-only detects but does not intervene`.
+- `tests/progress-tracker.test.ts`: env `DEEPFORGE_PROGRESS_CONTROLLER_ENABLED`.
