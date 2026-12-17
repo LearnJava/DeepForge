@@ -1634,3 +1634,13 @@ strategy change preserves plan and inspected files,
 накопительные L2-пробы S3/S4 в общем прогоне зелёные (anchor 1–10,
 false-completion, kill-resume). typecheck/build зелёные. Live: не выполнялся
 (0 токенов).
+
+
+## Stage 5 fix — P5 smoke: STOP (2026-12-17)
+
+Один прогон s5-smoke (hard-ext-01, medium-02, small-01): 1 076 399 токенов.
+hard-ext-01 PASS (40 ходов), medium-02 PASS (filesRead 14, repeatedActions 0),
+small-01 FAIL (модель применила верный патч, затем сама сделала git stash
+на 11-м ходу и откатила фикс; Stage 5 интервенций 0). По стоп-правилу P5
+(«Провал → STOP, назад к P2/P4») P6 не запускался; блокер и варианты — в
+docs/questions/S5-smoke.md, артефакты — enchmarks/reviews/stage-5/smoke/.
