@@ -575,3 +575,12 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 272 tot
 - `tests/acceptance.test.ts`: `delta inside noise band is not a FAIL`.
 - `tests/controller.test.ts`: `observe-only detects but does not intervene`.
 - `tests/progress-tracker.test.ts`: env `DEEPFORGE_PROGRESS_CONTROLLER_ENABLED`.
+
+
+## Stage 5 fix P4.1 (2026-12-17)
+- 	ests/controller.test.ts: stalls only after strategy ladder exhausted,
+  does not stall with pending plan steps and budget left,
+  hard difficulty uses wider no-progress window,
+  orces compaction and replan before stalling (заменили устаревший
+  stops after 2 critical windows).
+- 	ests/progress-tracker.test.ts: env DEEPFORGE_TASK_DIFFICULTY.

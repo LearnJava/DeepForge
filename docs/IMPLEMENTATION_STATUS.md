@@ -1569,3 +1569,22 @@ baseline 7/9 и candidate с контроллером 5/9; total tokens 7 378 50
 
 ### Следующий шаг
 P4 — фиксы Stage 5 (mock, 0 токенов), начиная с контроллера.
+
+
+## Stage 5 fix — P4.1 stalled как последний шанс (2026-12-17)
+
+Ветка ix/stage5-controller-stall (PR #24). NextActionController
+(src/progress/controller.ts): stop_stalled только при одновременно:
+лестница стратегий исчерпана (switch_tool → narrow_scope → record_lesson →
+block_and_compact), stepsWithoutProgress >= 2 × window, план закрыт (нет
+pending/in_progress; blocked с evidence/openQuestion/failedAttempt),
+сделана принудительная компакция+replan и следующее окно пустое. Пока есть
+pending-шаги плана и бюджет — не останавливается и не блокирует шаги.
+Difficulty hard расширяет окно 6→12 (DEEPFORGE_TASK_DIFFICULTY,
+проброс из benchmark runner; в in-process/CLI конфиг). Token-only порог
+ProgressTracker.stalled больше не запускает раннюю остановку контроллера.
+Тесты: 287/287 pass; stalls only after strategy ladder exhausted,
+does not stall with pending plan steps and budget left,
+hard difficulty uses wider no-progress window,
+orces compaction and replan before stalling; обновлён env-тест конфига.
+typecheck/build зелёные. Live: не выполнялся (0 токенов).

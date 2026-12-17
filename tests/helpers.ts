@@ -83,6 +83,7 @@ export function makeAgent(opts: {
   progress?: {
     enabled: boolean;
     controllerEnabled?: boolean;
+    difficulty?: "small" | "medium" | "hard";
     maxStepsWithoutProgress: number;
     maxTokensWithoutProgress: number;
     loopWindow?: number;

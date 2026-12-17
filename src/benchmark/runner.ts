@@ -360,6 +360,7 @@ async function runBenchmarkTaskInner(task: BenchmarkTask, options: RunnerOptions
         DEEPFORGE_PERMISSION_DESTRUCTIVE: "deny",
         DEEPFORGE_PERMISSION_NETWORK: prepared.isFixture ? "deny" : "allow",
         DEEPFORGE_MAX_TURNS: String(maxTurns),
+        DEEPFORGE_TASK_DIFFICULTY: task.difficulty,
         DEEPFORGE_MAX_COMMAND_SECONDS: task.difficulty === "hard" ? "1800" : "120",
         // Neutralize inherited budgets when the task does not set them.
         DEEPFORGE_BUDGET_TOKENS: task.maxTokens !== undefined ? String(task.maxTokens) : "999999999",

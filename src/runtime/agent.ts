@@ -135,7 +135,10 @@ export interface AgentOptions {
     allowedCommands?: string[];
   };
   /** Progress tracking / stall detection (Stage 5.1) and loop detection (5.2); config.progress. */
-  progress?: ProgressConfig & Partial<LoopDetectionConfig> & { controllerEnabled?: boolean };
+  progress?: ProgressConfig & Partial<LoopDetectionConfig> & {
+    controllerEnabled?: boolean;
+    difficulty?: "small" | "medium" | "hard";
+  };
   /** Project/Error Memory (Stage 7.1); config.memory. */
   memory?: { enabled: boolean };
   /** Multi-level project cache (Stage 7.2); config.cache. */
@@ -372,7 +375,8 @@ export class Agent {
     const controller = progressConfig.enabled && progressOptions?.controllerEnabled !== false
       ? new NextActionController({
           maxStepsWithoutProgress: progressConfig.maxStepsWithoutProgress,
-          maxCriticalWindows: 2
+          maxCriticalWindows: 2,
+          difficulty: progressOptions?.difficulty ?? "medium"
         })
       : undefined;
     let controllerForceCompaction = false;
@@ -458,7 +462,13 @@ export class Agent {
         stepsWithoutProgress: update.stepsWithoutProgress,
         tokensWithoutProgress: update.tokensWithoutProgress
       });
-      const decision = controller?.observeProgress(update);
+      const currentState = taskStateUpdater.getState();
+      const decision = controller?.observeProgress(update, {
+        plan: currentState.plan,
+        openQuestions: currentState.openQuestions,
+        failedAttempts: currentState.failedAttempts,
+        hasBudgetLeft: this.checkBudget(totals) === undefined
+      });
       if (update.stalled && !progressWasStalled) {
         await trace?.append("progress.stalled", {
           turn,
