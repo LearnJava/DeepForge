@@ -1,0 +1,148 @@
+diff --git a/command.go b/command.go
+index c05fed4..020e5f2 100644
+--- a/command.go
++++ b/command.go
+@@ -818,12 +818,24 @@ func (c *Command) findNext(next string) *Command {
+ 
+ // Traverse the command tree to find the command, and parse args for
+ // each parent.
++// Tokens that appear after a "--" argument delimiter are positional
++// arguments; they are never interpreted as (sub)command names.
+ func (c *Command) Traverse(args []string) (*Command, []string, error) {
+ 	flags := []string{}
+ 	inFlag := false
+ 
+ 	for i, arg := range args {
+ 		switch {
++		// The value for a flag. This has to be checked before the cases below,
++		// because the value of a flag may itself look like a flag, or be "--".
++		case inFlag:
++			inFlag = false
++			flags = append(flags, arg)
++			continue
++		// "--" terminates the flags: everything after it is a positional
++		// argument and must never be interpreted as a subcommand.
++		case arg == "--":
++			return c, args, nil
+ 		// A long flag with a space separated value
+ 		case strings.HasPrefix(arg, "--") && !strings.Contains(arg, "="):
+ 			// TODO: this isn't quite right, we should really check ahead for 'true' or 'false'
+@@ -835,11 +847,6 @@ func (c *Command) Traverse(args []string) (*Command, []string, error) {
+ 			inFlag = true
+ 			flags = append(flags, arg)
+ 			continue
+-		// The value for a flag
+-		case inFlag:
+-			inFlag = false
+-			flags = append(flags, arg)
+-			continue
+ 		// A flag without a value, or with an `=` separated value
+ 		case isFlagArg(arg):
+ 			flags = append(flags, arg)
+diff --git a/command_test.go b/command_test.go
+index a86e57f..be10624 100644
+--- a/command_test.go
++++ b/command_test.go
+@@ -2420,6 +2420,101 @@ func TestTraverseWithTwoSubcommands(t *testing.T) {
+ 	}
+ }
+ 
++// TestTraverseChildrenArgsAfterDashDash checks that arguments following the "--"
++// delimiter are treated as positional arguments and never as subcommand names,
++// even when TraverseChildren is enabled.
++// See https://github.com/spf13/cobra/issues/2528.
++func TestTraverseChildrenArgsAfterDashDash(t *testing.T) {
++	var rootArgs []string
++	rootCmd := &Command{
++		Use:              "root",
++		TraverseChildren: true,
++		Args:             ArbitraryArgs,
++		Run:              func(_ *Command, args []string) { rootArgs = args },
++	}
++	rootCmd.Flags().String("str", "", "a string flag")
++
++	childRun := false
++	childCmd := &Command{
++		Use: "child",
++		Run: func(_ *Command, _ []string) { childRun = true },
++	}
++	childCmd.Flags().String("int", "", "another string flag")
++	rootCmd.AddCommand(childCmd)
++
++	c, _, err := executeCommandC(rootCmd, "--", "literal", "child")
++	if err != nil {
++		t.Fatalf("Unexpected error: %v", err)
++	}
++	if c.Name() != rootCmd.Name() {
++		t.Errorf("Expected command %q, got %q", rootCmd.Name(), c.Name())
++	}
++	if childRun {
++		t.Error("Expected the child command not to be executed")
++	}
++	if !reflect.DeepEqual(rootArgs, []string{"literal", "child"}) {
++		t.Errorf("Expected args %v, got %v", []string{"literal", "child"}, rootArgs)
++	}
++}
++
++// TestTraverseWithDashDash checks that Traverse stops at the "--" delimiter,
++// so that everything after it stays a positional argument.
++func TestTraverseWithDashDash(t *testing.T) {
++	rootCmd := &Command{Use: "root", TraverseChildren: true, Run: emptyRun}
++	rootCmd.Flags().String("str", "", "")
++
++	childCmd := &Command{Use: "child", TraverseChildren: true, Run: emptyRun}
++	childCmd.Flags().String("int", "", "")
++	rootCmd.AddCommand(childCmd)
++
++	tests := []struct {
++		name     string
++		args     []string
++		wantCmd  string
++		wantArgs []string
++	}{
++		{
++			name:     "args after the delimiter are positional",
++			args:     []string{"--", "literal", "child"},
++			wantCmd:  "root",
++			wantArgs: []string{"--", "literal", "child"},
++		},
++		{
++			name:     "flags before the delimiter are still parsed",
++			args:     []string{"--str", "ok", "--", "literal", "child"},
++			wantCmd:  "root",
++			wantArgs: []string{"--str", "ok", "--", "literal", "child"},
++		},
++		{
++			name:     "delimiter after a subcommand",
++			args:     []string{"child", "--", "literal", "subsub"},
++			wantCmd:  "child",
++			wantArgs: []string{"--", "literal", "subsub"},
++		},
++		{
++			name:     "delimiter consumed as a flag value is not a delimiter",
++			args:     []string{"--str", "--", "child"},
++			wantCmd:  "child",
++			wantArgs: []string{},
++		},
++	}
++
++	for _, tc := range tests {
++		t.Run(tc.name, func(t *testing.T) {
++			c, args, err := rootCmd.Traverse(tc.args)
++			if err != nil {
++				t.Fatalf("Unexpected error: %v", err)
++			}
++			if c.Name() != tc.wantCmd {
++				t.Errorf("Expected command %q, got %q", tc.wantCmd, c.Name())
++			}
++			if !reflect.DeepEqual(args, tc.wantArgs) {
++				t.Errorf("Expected args %v, got %v", tc.wantArgs, args)
++			}
++		})
++	}
++}
++
+ // TestUpdateName checks if c.Name() updates on changed c.Use.
+ // Related to https://github.com/spf13/cobra/pull/422#discussion_r143918343.
+ func TestUpdateName(t *testing.T) {
+

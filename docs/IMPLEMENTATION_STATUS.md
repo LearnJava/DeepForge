@@ -1678,3 +1678,19 @@ epeatedActions считал повтором
 (+strategy change still allows reading a distinct range, обновлены
 ожидания hit on unchanged hash и stale cache must miss after edit на
 Not re-read при сохранении cache-hit trace/stats). typecheck/build зелёные.
+
+
+## Stage 5 fix — итерация 3 FAIL / STOP (2026-12-17)
+
+Итерация 3 P6 (enchmarks/reviews/stage-5-i3/REPORT.md): FAIL —
+successRate 0.6667 < 0.7778 (candidate 6/9,5/9,6/9,7/9,7/9 против baseline
+7/9,7/9,7/9), 
+epeatedActionsHardReduction -0.6000; probes, wiring
+(13 strategyChangeAfterLoop), veto 0, falseInterventions 1, observational —
+PASS. Три итерации fix без PASS → по стоп-правилу STOP: P7 не запускался,
+оформлены ADR-016 и docs/questions/S5-STOP.md (варианты A/B/C для
+владельца). Артефакты итераций 2–3: enchmarks/reviews/stage-5-i2/,
+enchmarks/reviews/stage-5-i3/, enchmarks/baselines/stage5-fix-i2/,
+enchmarks/baselines/stage5-fix-i3/. Расход: P3 7 378 501 + P5 2 298 523 +
+P6 i2 20 981 137 + P6 i3 20 762 455 = 51 420 616 токенов (P1/P2/P4 = 0).
+gates.json/task JSON/промпты после P1 не менялись.

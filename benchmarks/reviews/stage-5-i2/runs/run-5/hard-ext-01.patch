@@ -1,0 +1,71 @@
+diff --git a/command.go b/command.go
+index c05fed4..db8fac5 100644
+--- a/command.go
++++ b/command.go
+@@ -840,6 +840,13 @@ func (c *Command) Traverse(args []string) (*Command, []string, error) {
+ 			inFlag = false
+ 			flags = append(flags, arg)
+ 			continue
++		// The "--" delimiter terminates flag parsing: everything from here on is
++		// a positional argument for this command and must never be interpreted
++		// as a subcommand. The delimiter and the args following it are returned
++		// as-is so that the flag parsing done later on (see Command.execute)
++		// handles them like it does when traversal is disabled.
++		case arg == "--":
++			return c, args, nil
+ 		// A flag without a value, or with an `=` separated value
+ 		case isFlagArg(arg):
+ 			flags = append(flags, arg)
+diff --git a/command_test.go b/command_test.go
+index a86e57f..31d27d7 100644
+--- a/command_test.go
++++ b/command_test.go
+@@ -2420,6 +2420,47 @@ func TestTraverseWithTwoSubcommands(t *testing.T) {
+ 	}
+ }
+ 
++// TestTraverseWithDashArgs checks that everything after the "--" delimiter is
++// treated as a positional argument and never as a subcommand.
++// Related to https://github.com/spf13/cobra/issues/2528.
++func TestTraverseWithDashArgs(t *testing.T) {
++	for _, traverseChildren := range []bool{true, false} {
++		name := "TraverseChildren=false"
++		if traverseChildren {
++			name = "TraverseChildren=true"
++		}
++
++		t.Run(name, func(t *testing.T) {
++			var rootArgs, childArgs []string
++			rootCmd := &Command{
++				Use:              "root",
++				TraverseChildren: traverseChildren,
++				Run:              func(_ *Command, args []string) { rootArgs = args },
++			}
++			rootCmd.Flags().String("str", "", "a string flag")
++
++			childCmd := &Command{
++				Use: "child",
++				Run: func(_ *Command, args []string) { childArgs = args },
++			}
++			rootCmd.AddCommand(childCmd)
++
++			if _, err := executeCommand(rootCmd, "--str", "ok", "--", "literal", "child"); err != nil {
++				t.Fatalf("Unexpected error: %v", err)
++			}
++
++			if childArgs != nil {
++				t.Errorf("Expected the child command not to be called, got args: %v", childArgs)
++			}
++
++			want := []string{"literal", "child"}
++			if !reflect.DeepEqual(rootArgs, want) {
++				t.Errorf("Expected root args: %v, got: %v", want, rootArgs)
++			}
++		})
++	}
++}
++
+ // TestUpdateName checks if c.Name() updates on changed c.Use.
+ // Related to https://github.com/spf13/cobra/pull/422#discussion_r143918343.
+ func TestUpdateName(t *testing.T) {
+

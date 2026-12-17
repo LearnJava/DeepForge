@@ -1,0 +1,95 @@
+diff --git a/command_test.go b/command_test.go
+index a86e57f..34c2c79 100644
+--- a/command_test.go
++++ b/command_test.go
+@@ -2420,6 +2420,60 @@ func TestTraverseWithTwoSubcommands(t *testing.T) {
+ 	}
+ }
+ 
++// TestTraverseWithArgsAfterDashDash checks that arguments following the "--"
++// delimiter are never interpreted as subcommands, even when TraverseChildren
++// is enabled.
++// Related to https://github.com/spf13/cobra/issues/2528.
++func TestTraverseWithArgsAfterDashDash(t *testing.T) {
++	newRootCmd := func(run func(*Command, []string)) (*Command, *bool) {
++		childCalled := false
++
++		rootCmd := &Command{Use: "root", TraverseChildren: true, Run: run}
++		childCmd := &Command{
++			Use: "child",
++			Run: func(*Command, []string) { childCalled = true },
++		}
++		rootCmd.AddCommand(childCmd)
++
++		return rootCmd, &childCalled
++	}
++
++	t.Run("traverse", func(t *testing.T) {
++		rootCmd, _ := newRootCmd(emptyRun)
++
++		c, args, err := rootCmd.Traverse([]string{"--", "literal", "child"})
++		if err != nil {
++			t.Fatalf("Unexpected error: %v", err)
++		}
++		if c.Name() != rootCmd.Name() {
++			t.Fatalf("Expected command: %q, got: %q", rootCmd.Name(), c.Name())
++		}
++		expected := []string{"--", "literal", "child"}
++		if !reflect.DeepEqual(args, expected) {
++			t.Fatalf("Expected args: %v, got: %v", expected, args)
++		}
++	})
++
++	t.Run("execute", func(t *testing.T) {
++		var rootArgs []string
++		rootCmd, childCalled := newRootCmd(func(_ *Command, args []string) {
++			rootArgs = args
++		})
++
++		_, err := executeCommand(rootCmd, "--", "literal", "child")
++		if err != nil {
++			t.Fatalf("Unexpected error: %v", err)
++		}
++		if *childCalled {
++			t.Fatal("Expected the root command to run, but the child command was called")
++		}
++		expected := []string{"literal", "child"}
++		if !reflect.DeepEqual(rootArgs, expected) {
++			t.Fatalf("Expected args: %v, got: %v", expected, rootArgs)
++		}
++	})
++}
++
+ // TestUpdateName checks if c.Name() updates on changed c.Use.
+ // Related to https://github.com/spf13/cobra/pull/422#discussion_r143918343.
+ func TestUpdateName(t *testing.T) {
+diff --git a/test_out.txt b/test_out.txt
+new file mode 100644
+index 0000000..d6e6972
+--- /dev/null
++++ b/test_out.txt
+@@ -0,0 +1,21 @@
++=== RUN   TestTraverseWithParentFlags
++--- PASS: TestTraverseWithParentFlags (0.00s)
++=== RUN   TestTraverseNoParentFlags
++--- PASS: TestTraverseNoParentFlags (0.00s)
++=== RUN   TestTraverseWithBadParentFlags
++--- PASS: TestTraverseWithBadParentFlags (0.00s)
++=== RUN   TestTraverseWithBadChildFlag
++--- PASS: TestTraverseWithBadChildFlag (0.00s)
++=== RUN   TestTraverseWithTwoSubcommands
++--- PASS: TestTraverseWithTwoSubcommands (0.00s)
++=== RUN   TestTraverseWithArgsAfterDashDash
++=== RUN   TestTraverseWithArgsAfterDashDash/traverse
++    command_test.go:2449: Expected command: "root", got: "child"
++=== RUN   TestTraverseWithArgsAfterDashDash/execute
++    command_test.go:2468: Expected the root command to run, but the child command was called
++--- FAIL: TestTraverseWithArgsAfterDashDash (0.02s)
++    --- FAIL: TestTraverseWithArgsAfterDashDash/traverse (0.00s)
++    --- FAIL: TestTraverseWithArgsAfterDashDash/execute (0.02s)
++FAIL
++FAIL	github.com/spf13/cobra	1.847s
++FAIL
+
+warning: in the working copy of 'command_test.go', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'test_out.txt', LF will be replaced by CRLF the next time Git touches it

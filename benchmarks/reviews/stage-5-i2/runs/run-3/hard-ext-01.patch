@@ -1,0 +1,146 @@
+diff --git a/command.go b/command.go
+index c05fed4..108c62d 100644
+--- a/command.go
++++ b/command.go
+@@ -824,6 +824,10 @@ func (c *Command) Traverse(args []string) (*Command, []string, error) {
+ 
+ 	for i, arg := range args {
+ 		switch {
++		// "--" terminates the flags. Everything after it is a positional
++		// argument and must never be interpreted as a subcommand.
++		case arg == "--":
++			return c, args, nil
+ 		// A long flag with a space separated value
+ 		case strings.HasPrefix(arg, "--") && !strings.Contains(arg, "="):
+ 			// TODO: this isn't quite right, we should really check ahead for 'true' or 'false'
+diff --git a/command_test.go b/command_test.go
+index a86e57f..b33d373 100644
+--- a/command_test.go
++++ b/command_test.go
+@@ -2420,6 +2420,90 @@ func TestTraverseWithTwoSubcommands(t *testing.T) {
+ 	}
+ }
+ 
++// TestTraverseWithDoubleDash checks that everything after the "--" delimiter
++// is returned as-is: tokens following "--" are positional arguments and must
++// never be interpreted as subcommands.
++// See https://github.com/spf13/cobra/issues/2528.
++func TestTraverseWithDoubleDash(t *testing.T) {
++	rootCmd := &Command{Use: "root", TraverseChildren: true}
++	rootCmd.Flags().String("str", "", "")
++
++	childCmd := &Command{Use: "child"}
++	rootCmd.AddCommand(childCmd)
++
++	args := []string{"--str", "ok", "--", "literal", "child"}
++	c, gotArgs, err := rootCmd.Traverse(args)
++	if err != nil {
++		t.Errorf("Unexpected error: %v", err)
++	}
++	if c != rootCmd {
++		t.Errorf("Expected command: %q, got: %q", rootCmd.Name(), c.Name())
++	}
++	if !reflect.DeepEqual(gotArgs, args) {
++		t.Errorf("Expected args: %v, got: %v", args, gotArgs)
++	}
++}
++
++// TestTraverseChildrenWithArgsAfterDoubleDash checks that tokens after "--"
++// are passed to the running command as positional arguments, even when they
++// match a subcommand name, and that they are never traversed into.
++// See https://github.com/spf13/cobra/issues/2528.
++func TestTraverseChildrenWithArgsAfterDoubleDash(t *testing.T) {
++	tests := []struct {
++		name     string
++		args     []string
++		wantArgs []string
++		wantStr  string
++	}{
++		{
++			name:     "delimiter after a flag, before literal arg and subcommand name",
++			args:     []string{"--str", "ok", "--", "literal", "child"},
++			wantArgs: []string{"literal", "child"},
++			wantStr:  "ok",
++		},
++		{
++			name:     "delimiter before literal arg and subcommand name",
++			args:     []string{"--", "literal", "child"},
++			wantArgs: []string{"literal", "child"},
++		},
++		{
++			name:     "delimiter followed by a subcommand name only",
++			args:     []string{"--", "child"},
++			wantArgs: []string{"child"},
++		},
++	}
++
++	for _, tc := range tests {
++		t.Run(tc.name, func(t *testing.T) {
++			var ran string
++			var gotArgs []string
++			run := func(c *Command, args []string) {
++				ran = c.Name()
++				gotArgs = args
++			}
++
++			rootCmd := &Command{Use: "root", TraverseChildren: true, Run: run}
++			rootCmd.Flags().String("str", "", "")
++
++			childCmd := &Command{Use: "child", Run: run}
++			rootCmd.AddCommand(childCmd)
++
++			if _, err := executeCommand(rootCmd, tc.args...); err != nil {
++				t.Fatalf("Unexpected error: %v", err)
++			}
++			if ran != rootCmd.Name() {
++				t.Errorf("Expected command %q to run, got %q", rootCmd.Name(), ran)
++			}
++			if !reflect.DeepEqual(gotArgs, tc.wantArgs) {
++				t.Errorf("Expected args: %v, got: %v", tc.wantArgs, gotArgs)
++			}
++			if str, err := rootCmd.Flags().GetString("str"); err != nil || str != tc.wantStr {
++				t.Errorf("Expected --str to be %q, got %q (err: %v)", tc.wantStr, str, err)
++			}
++		})
++	}
++}
++
+ // TestUpdateName checks if c.Name() updates on changed c.Use.
+ // Related to https://github.com/spf13/cobra/pull/422#discussion_r143918343.
+ func TestUpdateName(t *testing.T) {
+diff --git a/full-test.txt b/full-test.txt
+new file mode 100644
+index 0000000..45759d8
+--- /dev/null
++++ b/full-test.txt
+@@ -0,0 +1,2 @@
++ok  	github.com/spf13/cobra	9.837s
++ok  	github.com/spf13/cobra/doc	0.690s
+diff --git a/test-out.txt b/test-out.txt
+new file mode 100644
+index 0000000..8c05b39
+--- /dev/null
++++ b/test-out.txt
+@@ -0,0 +1,18 @@
++=== RUN   TestTraverseWithParentFlags
++--- PASS: TestTraverseWithParentFlags (0.00s)
++=== RUN   TestTraverseNoParentFlags
++--- PASS: TestTraverseNoParentFlags (0.00s)
++=== RUN   TestTraverseWithBadParentFlags
++--- PASS: TestTraverseWithBadParentFlags (0.00s)
++=== RUN   TestTraverseWithBadChildFlag
++--- PASS: TestTraverseWithBadChildFlag (0.00s)
++=== RUN   TestTraverseWithTwoSubcommands
++--- PASS: TestTraverseWithTwoSubcommands (0.00s)
++=== RUN   TestTraverseWithDoubleDash
++--- PASS: TestTraverseWithDoubleDash (0.00s)
++=== RUN   TestTraverseChildrenWithArgsAfterDoubleDash
++--- PASS: TestTraverseChildrenWithArgsAfterDoubleDash (0.02s)
++=== RUN   TestTraverseWithDoubleDashBeforeSubcommand
++--- PASS: TestTraverseWithDoubleDashBeforeSubcommand (0.02s)
++PASS
++ok  	github.com/spf13/cobra	1.491s
+
+warning: in the working copy of 'command_test.go', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'full-test.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'test-out.txt', LF will be replaced by CRLF the next time Git touches it
