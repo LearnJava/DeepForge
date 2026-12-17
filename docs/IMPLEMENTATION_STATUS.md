@@ -1644,3 +1644,11 @@ small-01 FAIL (модель применила верный патч, затем
 на 11-м ходу и откатила фикс; Stage 5 интервенций 0). По стоп-правилу P5
 («Провал → STOP, назад к P2/P4») P6 не запускался; блокер и варианты — в
 docs/questions/S5-smoke.md, артефакты — enchmarks/reviews/stage-5/smoke/.
+
+
+## Stage 5 fix — P5 smoke RESOLVED (2026-12-17)
+
+Вариант A владельца: повторный полный smoke s5-smoke-2 — PASS 3/3
+(hard-ext-01 40 ходов/959 030 tok; medium-02 filesRead 16/repActions 0;
+small-01 completed success/0 интервенций). P5 суммарно 2 298 523 токенов
+(≤3M). Артефакты enchmarks/reviews/stage-5/smoke-2/. P6 разрешён.

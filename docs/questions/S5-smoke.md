@@ -1,6 +1,16 @@
 # Вопрос / блокер — P5 smoke (Stage 5 fix, итерация 2)
 
-**Статус: OPEN — STOP по стоп-правилу P5. P6 не запускался.**
+**Статус: RESOLVED (вариант A) — выполнен один повторный полный smoke s5-smoke-2: PASS 3/3. P6 разрешён.**
+
+## Resolution (2026-12-17)
+
+Владелец выбрал вариант A. Повторный полный smoke (--tasks hard-ext-01,medium-02,small-01 --tag s5-smoke-2):
+- hard-ext-01 PASS, 40 ходов, 959 030 токенов;
+- medium-02 PASS, filesRead 16, repeatedActions 0, 179 289 токенов;
+- small-01 completed success, 12 ходов, 0 интервенций, 83 805 токенов.
+Итого P5: 1 076 399 + 1 222 124 = 2 298 523 токенов (лимит 3M).
+Артефакты: enchmarks/reviews/stage-5/smoke-2/ и .tmp-s5-smoke-2.log.
+
 
 ## Что требует пункт
 
