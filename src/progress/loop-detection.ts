@@ -6,6 +6,8 @@ export interface LoopDetectionResult {
   type: LoopType;
   confidence: number;
   evidence: string[];
+  /** At least two independent corroborating signals are required by the controller. */
+  signals: string[];
   suggestedStrategy: string;
 }
 
@@ -47,9 +49,13 @@ interface SearchRecord {
   query: string;
   resultHash: string;
   newFiles: number;
+  foundFiles: number;
 }
 
-const SEARCH_TOOLS = new Set(["search_text", "list_files", "grep", "find_files", "glob"]);
+// list_files is a directory listing, not a query search: including it made
+// search_loop compare JSON args against search queries and report 0 new files.
+const SEARCH_TOOLS = new Set(["search_text", "grep", "find_files", "glob"]);
+const PRODUCTIVE_ALTERNATION_PAIRS = new Set(["read_file|search_text", "search_text|read_file"]);
 const RANGE_KEYS = new Set(["offset", "limit", "start", "end"]);
 const PATH_KEYS = new Set(["path", "file", "filePath", "directory", "dir"]);
 const QUERY_KEYS = new Set(["query", "pattern", "text", "keywords"]);
@@ -235,6 +241,7 @@ export class LoopDetector {
         type: "identical",
         confidence: 1,
         evidence: [`${observation.name} called identically ${identicalCount} time(s) with the same result`],
+        signals: [`repeat-count>=${this.config.repeatLimit}`, "same-result-hash"],
         suggestedStrategy: "switch_tool"
       };
     }
@@ -243,12 +250,18 @@ export class LoopDetector {
     if (!result && sequence.length >= 4) {
       const [a, b, c, d] = sequence.slice(-4);
       if (a && b && c && d && a === c && b === d && a !== b) {
-        result = {
-          type: "alternation",
-          confidence: 1,
-          evidence: [`A-B-A-B alternation detected within window ${this.config.loopWindow}`],
-          suggestedStrategy: "record_lesson"
-        };
+        const recent = [...this.calls.slice(-3), record];
+        const pair = [...new Set(recent.map(item => item.name))].sort().join("|");
+        const productiveReadSearch = PRODUCTIVE_ALTERNATION_PAIRS.has(pair);
+        if (!productiveReadSearch) {
+          result = {
+            type: "alternation",
+            confidence: 1,
+            evidence: [`A-B-A-B alternation detected within window ${this.config.loopWindow}`],
+            signals: ["pattern:a=c", "pattern:b=d", "distinct-calls"],
+            suggestedStrategy: "record_lesson"
+          };
+        }
       }
     }
 
@@ -278,6 +291,7 @@ export class LoopDetector {
       type: "revisit",
       confidence: 1,
       evidence: [`${path} read ${count} time(s) without content change (max ${this.config.maxRevisitCount})`],
+      signals: [`revisit-count>${this.config.maxRevisitCount}`, "unchanged-content-hash"],
       suggestedStrategy: "narrow_scope"
     };
   }
@@ -294,6 +308,7 @@ export class LoopDetector {
           type: "semantic",
           confidence: 1,
           evidence: [`read_file ${record.path} repeated with overlapping range`],
+          signals: ["same-path", "overlapping-range"],
           suggestedStrategy: "switch_tool"
         };
       }
@@ -305,6 +320,7 @@ export class LoopDetector {
           type: "semantic",
           confidence: Number(score.toFixed(3)),
           evidence: [`similar call to ${record.name}: ${right} ~ ${left} (similarity ${score.toFixed(2)})`],
+          signals: ["same-tool", `similarity>=${this.config.similarityThreshold}`],
           suggestedStrategy: "switch_tool"
         };
       }
@@ -325,7 +341,7 @@ export class LoopDetector {
         newFiles++;
       }
     }
-    const current: SearchRecord = { query, resultHash, newFiles };
+    const current: SearchRecord = { query, resultHash, newFiles, foundFiles: found.length };
     const previous = this.searches[this.searches.length - 1];
     if (previous && previous.query !== current.query) {
       if (previous.resultHash === current.resultHash) {
@@ -334,15 +350,19 @@ export class LoopDetector {
           type: "search_loop",
           confidence: 0.9,
           evidence: [`different queries "${previous.query}" and "${current.query}" returned identical results`],
+          signals: ["different-queries", "identical-result-hash"],
           suggestedStrategy: "narrow_scope"
         };
       }
-      if (previous.newFiles === 0 && current.newFiles === 0) {
+      // Zero new files across already-seen matches is productive exploration;
+      // only searches that found no matches at all are a search loop.
+      if (previous.newFiles === 0 && current.newFiles === 0 && previous.foundFiles === 0 && current.foundFiles === 0) {
         this.searches.push(current);
         return {
           type: "search_loop",
           confidence: 0.85,
           evidence: [`queries "${previous.query}" and "${current.query}" yielded 0 new files`],
+          signals: ["different-queries", "zero-new-files"],
           suggestedStrategy: "narrow_scope"
         };
       }

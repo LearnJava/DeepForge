@@ -118,6 +118,55 @@ test("parameter drift on genuinely different ranges not false-positive", () => {
   assert.equal(result, undefined);
 });
 
+test("distinct ranges are not parameter drift", () => {
+  const detector = new LoopDetector();
+  const read = (offset: number, limit: number) => detector.observe({
+    name: "read_file",
+    args: JSON.stringify({ path: "src/a.ts", offset, limit }),
+    fileHash: "same",
+    output: `lines ${offset}-${offset + limit}`
+  });
+  assert.equal(read(1, 10), undefined);
+  assert.equal(read(100, 10), undefined);
+  assert.equal(read(300, 10), undefined);
+});
+
+test("changed file re-read is not a loop", () => {
+  const detector = new LoopDetector();
+  const read = (hash: string, offset: number) => detector.observe({
+    name: "read_file",
+    args: JSON.stringify({ path: "src/a.ts", offset, limit: 10 }),
+    fileHash: hash,
+    output: `${hash}-${offset}`
+  });
+  // The same hash may be read up to maxRevisitCount (3) times; changing the
+  // content hash resets the revisit counter instead of flagging a loop.
+  assert.equal(read("h1", 1), undefined);
+  assert.equal(read("h1", 20), undefined);
+  assert.equal(read("h1", 30), undefined);
+  assert.equal(read("h2", 40), undefined);
+  assert.equal(read("h2", 50), undefined);
+});
+
+test("productive read-search alternation not flagged", () => {
+  const detector = new LoopDetector();
+  const readA = () => detector.observe({
+    name: "read_file",
+    args: JSON.stringify({ path: "src/a.ts", offset: 1, limit: 10 }),
+    fileHash: "hash-a",
+    output: "content of a"
+  });
+  const search = () => detector.observe({
+    name: "search_text",
+    args: JSON.stringify({ query: "target" }),
+    output: "src/a.ts:1: target"
+  });
+  assert.equal(readA(), undefined);
+  assert.equal(search(), undefined);
+  assert.equal(readA(), undefined);
+  assert.equal(search(), undefined);
+});
+
 test("Agent.run emits loop.detected with type and suggestedStrategy", async () => {
   const ws = await tempWorkspace();
   await fs.writeFile(path.join(ws, "a.txt"), Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join("\n"));

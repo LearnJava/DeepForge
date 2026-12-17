@@ -89,6 +89,9 @@ export function makeAgent(opts: {
     loopWindow?: number;
     similarityThreshold?: number;
     maxRevisitCount?: number;
+    maxInterventions?: number;
+    cooldownTurns?: number;
+    progressScoreThreshold?: number;
   };
   memory?: { enabled: boolean };
   cache?: { enabled: boolean; ttlMs?: number };
