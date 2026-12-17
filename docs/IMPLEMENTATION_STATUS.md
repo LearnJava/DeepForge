@@ -1615,3 +1615,22 @@ distinct ranges are not parameter drift,
 changed file re-read is not a loop,
 productive read-search alternation not flagged. typecheck/build зелёные.
 Live: не выполнялся (0 токенов).
+
+
+## Stage 5 fix — P4.3 смена стратегии сохраняет знание (2026-12-17)
+
+Ветка ix/stage5-strategy-knowledge (PR #26). NextActionController:
+каждая стратегия (switch_tool/narrow_scope/record_lesson/block_and_compact)
+возвращает ailedAttempt с lesson и сужением области; Agent
+pplyControllerDecision добавляет failedAttempt/lesson, план и TaskState не
+сбрасываются, inspectedFiles (включая ruled-out) сохраняются. После смены
+стратегии Agent не перечитывает неизменённый inspected file: проверка hash +
+session file-cache (3.7)/shouldReread (6.5), при совпадении хэша — cached
+content/уведомление и trace ile.cache_hit blocked:true. Тесты: 298/298
+pass (
+ecords failed attempt with lesson,
+strategy change preserves plan and inspected files,
+locks re-read of unchanged inspected file after strategy change);
+накопительные L2-пробы S3/S4 в общем прогоне зелёные (anchor 1–10,
+false-completion, kill-resume). typecheck/build зелёные. Live: не выполнялся
+(0 токенов).

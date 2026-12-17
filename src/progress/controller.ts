@@ -416,6 +416,12 @@ export class NextActionController {
         return {
           outcome: "intervene",
           strategy,
+          failedAttempt: {
+            action: tool,
+            approach: "repeat the same tool",
+            reason,
+            lesson: `Repeating ${tool} without new information makes no progress; switch to a different tool and keep existing knowledge.`
+          },
           nextAction: `Change strategy: use a different tool than ${tool}. Do not retry the same call with altered parameters.`,
           message: `Strategy change (${reason}): switch to a different tool than ${tool}.`
         };
@@ -423,6 +429,12 @@ export class NextActionController {
         return {
           outcome: "intervene",
           strategy,
+          failedAttempt: {
+            action: tool,
+            approach: "repeat the same scope",
+            reason,
+            lesson: `Repeating ${tool} at the same scope makes no progress; narrow the scope and keep inspected files.`
+          },
           nextAction: `Narrow the scope: focus on a smaller file/range or a more specific query than ${tool}.`,
           message: `Strategy change (${reason}): narrow the scope instead of repeating ${tool}.`
         };
@@ -443,6 +455,12 @@ export class NextActionController {
         return {
           outcome: "intervene",
           strategy,
+          failedAttempt: {
+            action: tool,
+            approach: "continue without progress",
+            reason,
+            lesson: `The current approach via ${tool} is stuck; keep inspected files and plan, compact and re-plan.`
+          },
           openQuestion: `Stuck without progress (${reason}): which different approach should be taken?`,
           forceCompaction: true,
           nextAction: `Marked blocked (${reason}); re-plan from the compacted state with a different approach.`,

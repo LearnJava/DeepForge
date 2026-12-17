@@ -387,11 +387,13 @@ export class Agent {
         })
       : undefined;
     let controllerForceCompaction = false;
+    let strategyChanged = false;
     let progressWasStalled = false;
     let nextActionRevision = 0;
     const pendingFeedback: string[] = [];
     const applyControllerDecision = async (decision: ControllerDecision): Promise<void> => {
       if (decision.outcome !== "intervene") return;
+      strategyChanged = true;
       if (decision.nextAction) {
         let nextAction = decision.nextAction;
         if (nextAction === taskStateUpdater.getState().nextAction) {
@@ -798,7 +800,7 @@ export class Agent {
           ? await this.respondTool(sessionId, messages, call, `Tool call limit per turn exceeded (${this.options.maxToolCallsPerTurn}).`)
           : blockedReason
             ? await this.respondTool(sessionId, messages, call, blockedReason)
-            : await this.dispatchTool(sessionId, messages, toolContext, call, state, taskStateUpdater, () => { state.mutatingToolUsed = true; }, persistState, trace, policy, projectMemory && errorMemory ? { project: projectMemory, error: errorMemory } : undefined);
+            : await this.dispatchTool(sessionId, messages, toolContext, call, state, taskStateUpdater, () => { state.mutatingToolUsed = true; }, persistState, strategyChanged, trace, policy, projectMemory && errorMemory ? { project: projectMemory, error: errorMemory } : undefined);
         if (toolMessage === "loop") {
           await trace?.append("loop.detected", { turn, name: call.name, callId: call.id });
           return finish("failed", loopMessage(call), turn + 1);
@@ -886,6 +888,7 @@ export class Agent {
     taskStateUpdater: TaskStateUpdater,
     markMutating: () => void,
     persistState: () => Promise<void>,
+    strategyChanged: boolean,
     trace?: TraceWriter,
     policy?: SideEffectPolicy,
     memory?: { project: ProjectMemory; error: ErrorMemory }
@@ -1050,6 +1053,35 @@ export class Agent {
             }
           }
         } catch { /* missing/unreadable: let the tool report it */ }
+      }
+    }
+
+    // P4.3: after a strategy change, preserve knowledge and do not re-read an
+    // inspected file whose content hash is unchanged; reuse the session cache
+    // (3.7) / shouldReread (6.5) or return the recorded finding.
+    if (strategyChanged && call.name === "read_file" && readPath && readHash && args && typeof args === "object") {
+      const inputPath = (args as { path?: unknown }).path;
+      if (typeof inputPath === "string") {
+        const wanted = normalizeRelPath(inputPath).replace(/^\.\//, "");
+        const entry = taskStateUpdater.getState().inspectedFiles.find(
+          file => normalizeRelPath(file.path).replace(/^\.\//, "") === wanted
+        );
+        if (entry && entry.hash === readHash) {
+          const cached = this.fileCache.get(readPath, readHash);
+          await trace?.append("file.cache_hit", {
+            path: inputPath,
+            hash: readHash,
+            summary: cached?.summary ?? entry.finding,
+            progress: false,
+            blocked: true,
+            decision: "shouldReread"
+          });
+          content = cached
+            ? truncateToolOutput(cached.content, this.options.maxToolOutputChars)
+            : `Not re-read: ${inputPath} was inspected before the strategy change and its content is unchanged (hash ${readHash}). Finding: ${entry.finding || "(none)"}.`;
+          this.recordRepeat(state, key, content);
+          return this.respondTool(sessionId, messages, call, content);
+        }
       }
     }
 

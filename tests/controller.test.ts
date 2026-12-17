@@ -8,6 +8,7 @@ import { createFsTools } from "../src/tools/fs-tools.js";
 import { readTrace } from "../src/observability/trace.js";
 import { SessionStore } from "../src/storage/session-store.js";
 import { TaskStore } from "../src/task/store.js";
+import { emptyTaskState } from "../src/task/types.js";
 import { makeAgent, ScriptedProvider, tempWorkspace, fakeTool, textResult, toolCallResult } from "./helpers.js";
 
 function stalled(steps: number): ProgressUpdate {
@@ -257,6 +258,100 @@ test("caps interventions per run", () => {
   assert.equal(controller.observeLoop(loopResult, call, { turn: 1 }).outcome, "intervene");
   assert.equal(controller.observeLoop(loopResult, call, { turn: 2 }).outcome, "intervene");
   assert.equal(controller.observeLoop(loopResult, call, { turn: 3 }).outcome, "none");
+});
+
+test("records failed attempt with lesson", () => {
+  const controller = new NextActionController({ maxStepsWithoutProgress: 6 });
+  const decision = controller.observeLoop(
+    loopResult,
+    { name: "read_file", args: '{"path":"src/a.ts"}' },
+    { turn: 0 }
+  );
+  assert.equal(decision.outcome, "intervene");
+  assert.ok(decision.failedAttempt);
+  assert.ok(decision.failedAttempt.lesson.length > 0);
+});
+
+test("strategy change preserves plan and inspected files", async () => {
+  const ws = await tempWorkspace();
+  const store = new TaskStore(ws);
+  const initial = {
+    ...emptyTaskState("preserve knowledge"),
+    plan: [{ id: "p1", description: "root cause", status: "in_progress" as const, evidenceIds: [] }],
+    inspectedFiles: [{
+      path: "a.txt",
+      reason: "read_file",
+      finding: "important anchor",
+      relevance: "ruled-out" as const,
+      hash: "h-old",
+      lastReadAt: 1
+    }]
+  };
+  await store.saveTaskState("strategy-preserve", initial);
+  let n = 0;
+  const provider = new ScriptedProvider([
+    () => toolCallResult([{ id: `c${++n}`, name: "echo", arguments: JSON.stringify({ n }) }]),
+    () => toolCallResult([{ id: `c${++n}`, name: "echo", arguments: JSON.stringify({ n }) }]),
+    textResult("done")
+  ]);
+  const { agent } = makeAgent({
+    provider,
+    workspace: ws,
+    tools: [fakeTool("echo")],
+    traceEnabled: true,
+    progress: {
+      enabled: true,
+      maxStepsWithoutProgress: 6,
+      maxTokensWithoutProgress: 100_000,
+      maxInterventions: 3,
+      cooldownTurns: 1
+    }
+  });
+  const result = await agent.run("task", "strategy-preserve");
+  assert.equal(result.status, "completed");
+  const loaded = await store.loadTaskState("strategy-preserve");
+  assert.equal(loaded.status, "ok");
+  if (loaded.status === "ok") {
+    assert.deepEqual(loaded.state.plan, initial.plan);
+    assert.equal(loaded.state.inspectedFiles.length, 1);
+    assert.equal(loaded.state.inspectedFiles[0]!.path, "a.txt");
+    assert.equal(loaded.state.inspectedFiles[0]!.hash, "h-old");
+    assert.equal(loaded.state.inspectedFiles[0]!.relevance, "ruled-out");
+    assert.ok(loaded.state.failedAttempts.length >= 1);
+    assert.ok(loaded.state.failedAttempts[0]!.lesson.length > 0);
+  }
+});
+
+test("blocks re-read of unchanged inspected file after strategy change", async () => {
+  const ws = await tempWorkspace();
+  await fs.writeFile(path.join(ws, "a.txt"), "alpha\nbeta\n");
+  let n = 0;
+  const provider = new ScriptedProvider([
+    toolCallResult([{ id: "r1", name: "read_file", arguments: JSON.stringify({ path: "a.txt" }) }]),
+    () => toolCallResult([{ id: `e${++n}`, name: "echo", arguments: JSON.stringify({ n }) }]),
+    () => toolCallResult([{ id: `e${++n}`, name: "echo", arguments: JSON.stringify({ n }) }]),
+    toolCallResult([{ id: "r2", name: "read_file", arguments: JSON.stringify({ path: "a.txt" }) }]),
+    textResult("done")
+  ]);
+  const { agent } = makeAgent({
+    provider,
+    workspace: ws,
+    tools: [...createFsTools(), fakeTool("echo")],
+    traceEnabled: true,
+    progress: {
+      enabled: true,
+      maxStepsWithoutProgress: 1,
+      maxTokensWithoutProgress: 100_000,
+      maxInterventions: 10,
+      cooldownTurns: 1
+    }
+  });
+  const result = await agent.run("task", "strategy-reread");
+  assert.equal(result.status, "completed");
+  const { events } = await readTrace(new SessionStore(ws).sessionPath("strategy-reread", "trace.jsonl"));
+  assert.ok(events.some(e => typeof e.payload.controllerStrategy === "string"));
+  const blocked = events.find(e => e.type === "file.cache_hit" && e.payload.blocked === true && e.payload.path === "a.txt");
+  assert.ok(blocked, "second read of unchanged inspected file must be served from cache, not re-executed");
 });
 
 test("observe-only detects but does not intervene", async () => {
