@@ -28,6 +28,24 @@ function stalled(steps: number): ProgressUpdate {
   };
 }
 
+function progressed(steps = 1): ProgressUpdate {
+  return {
+    progressScore: 0.1,
+    signals: {
+      newFacts: 0,
+      newFiles: 1,
+      resolvedHypotheses: 0,
+      planCompleted: 0,
+      testResultChanges: 0,
+      diffChanges: 0
+    },
+    progressed: true,
+    stalled: false,
+    stepsWithoutProgress: steps,
+    tokensWithoutProgress: 0
+  };
+}
+
 const loopResult = {
   type: "semantic" as const,
   confidence: 0.95,
@@ -61,13 +79,85 @@ test("records failed attempt lesson", () => {
   assert.ok(decision.nextAction);
 });
 
-test("stops after 2 critical windows", () => {
+test("stalls only after strategy ladder exhausted", () => {
+  const controller = new NextActionController({ maxStepsWithoutProgress: 2, maxCriticalWindows: 2 });
+  const first = controller.observeProgress(stalled(2));
+  assert.equal(first.outcome, "intervene");
+  assert.equal(first.strategy, "switch_tool");
+  const second = controller.observeProgress(stalled(3));
+  assert.equal(second.outcome, "intervene");
+  assert.equal(second.strategy, "narrow_scope");
+  const third = controller.observeProgress(stalled(4));
+  assert.equal(third.outcome, "intervene");
+  assert.equal(third.strategy, "record_lesson");
+  const fourth = controller.observeProgress(stalled(5));
+  assert.equal(fourth.outcome, "intervene");
+  assert.equal(fourth.strategy, "block_and_compact");
+  // next window after compaction+replan must be empty too
+  const afterOne = controller.observeProgress(stalled(6));
+  assert.equal(afterOne.outcome, "none");
+  const stop = controller.observeProgress(stalled(7));
+  assert.equal(stop.outcome, "stop_stalled");
+  assert.match(stop.message ?? "", /stalled/i);
+});
+
+test("does not stall with pending plan steps and budget left", () => {
+  const controller = new NextActionController({ maxStepsWithoutProgress: 2, maxCriticalWindows: 2 });
+  const plan = [
+    { id: "p1", description: "fix root cause", status: "pending" as const, evidenceIds: [] },
+    { id: "p2", description: "add test", status: "in_progress" as const, evidenceIds: [] }
+  ];
+  for (let steps = 2; steps <= 40; steps++) {
+    const decision = controller.observeProgress(stalled(steps), { plan, hasBudgetLeft: true });
+    assert.notEqual(decision.outcome, "stop_stalled", `must not stop at step ${steps} while plan is pending`);
+  }
+  // With budget gone the same pending plan no longer blocks the last-resort stop path.
+  const controller2 = new NextActionController({ maxStepsWithoutProgress: 2, maxCriticalWindows: 2 });
+  let stopped = false;
+  for (let steps = 2; steps <= 20; steps++) {
+    const d = controller2.observeProgress(stalled(steps), { plan, hasBudgetLeft: false });
+    if (d.outcome === "stop_stalled") { stopped = true; break; }
+  }
+  assert.equal(stopped, false, "pending plan steps still block stop until closed");
+});
+
+test("hard difficulty uses wider no-progress window", () => {
+  const controller = new NextActionController({ maxStepsWithoutProgress: 6, difficulty: "hard" });
+  assert.equal(controller.effectiveWindowSize(), 12);
+  assert.equal(controller.observeProgress(stalled(6)).outcome, "none");
+  assert.equal(controller.observeProgress(stalled(11)).outcome, "none");
+  const decision = controller.observeProgress(stalled(12));
+  assert.equal(decision.outcome, "intervene");
+  assert.equal(decision.strategy, "switch_tool");
+});
+
+test("forces compaction and replan before stalling", () => {
   const controller = new NextActionController({ maxStepsWithoutProgress: 2, maxCriticalWindows: 2 });
   assert.equal(controller.observeProgress(stalled(2)).outcome, "intervene");
   assert.equal(controller.observeProgress(stalled(3)).outcome, "intervene");
-  const stop = controller.observeProgress(stalled(4));
-  assert.equal(stop.outcome, "stop_stalled");
-  assert.match(stop.message ?? "", /stalled/i);
+  assert.equal(controller.observeProgress(stalled(4)).outcome, "intervene");
+  const block = controller.observeProgress(stalled(5));
+  assert.equal(block.outcome, "intervene");
+  assert.equal(block.strategy, "block_and_compact");
+  assert.equal(block.forceCompaction, true);
+  assert.ok(block.openQuestion && block.openQuestion.length > 0);
+  // A progress turn in the next window resets the replan; no stop.
+  assert.equal(controller.observeProgress(progressed()).outcome, "none");
+  // The ladder is exhausted, so a fresh no-progress cycle re-issues compaction
+  // and waits for another empty window before stopping.
+  let sawFreshCompaction = false;
+  let stopped = false;
+  for (let steps = 2; steps <= 12; steps++) {
+    const d = controller.observeProgress(stalled(steps));
+    if (d.outcome === "intervene" && d.strategy === "block_and_compact" && d.forceCompaction) sawFreshCompaction = true;
+    if (d.outcome === "stop_stalled") {
+      assert.equal(sawFreshCompaction, true);
+      stopped = true;
+      break;
+    }
+  }
+  assert.equal(sawFreshCompaction, true);
+  assert.equal(stopped, true);
 });
 
 test("no cosmetic param drift", () => {
