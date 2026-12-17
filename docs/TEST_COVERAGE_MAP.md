@@ -584,3 +584,15 @@ baseline и приёмки. Тесты: node:test (`tsx --test tests/`), 272 tot
   orces compaction and replan before stalling (заменили устаревший
   stops after 2 critical windows).
 - 	ests/progress-tracker.test.ts: env DEEPFORGE_TASK_DIFFICULTY.
+
+
+## Stage 5 fix P4.2 (2026-12-17)
+- 	ests/controller.test.ts: 
+o intervention when progress in window,
+  
+o intervention on a turn with new file fact or test, 
+espects cooldown,
+  caps interventions per run, distinct ranges are not parameter drift.
+- 	ests/loop-detection.test.ts: changed file re-read is not a loop,
+  productive read-search alternation not flagged,
+  distinct ranges are not parameter drift; signals для всех типов.

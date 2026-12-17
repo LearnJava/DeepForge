@@ -1,5 +1,5 @@
 import type { LoopDetectionResult } from "./loop-detection.js";
-import type { ProgressUpdate } from "./tracker.js";
+import type { ProgressSignals, ProgressUpdate } from "./tracker.js";
 import type { PlanStep } from "../task/types.js";
 
 export type ControllerStrategy = "switch_tool" | "narrow_scope" | "record_lesson" | "block_and_compact";
@@ -17,19 +17,31 @@ export interface ControllerConfig {
   maxCriticalWindows: number;
   /** Difficulty widens the no-progress window for hard tasks (12 instead of 6). */
   difficulty?: TaskDifficulty;
+  /** Hard cap of interventions per run. */
+  maxInterventions?: number;
+  /** Minimum turns between two interventions. */
+  cooldownTurns?: number;
+  /** Intervention only when the window progress score is below this threshold. */
+  progressScoreThreshold?: number;
 }
 
 export const DEFAULT_CONTROLLER_CONFIG: ControllerConfig = {
   maxStepsWithoutProgress: 6,
   maxCriticalWindows: 2,
-  difficulty: "medium"
+  difficulty: "medium",
+  maxInterventions: 3,
+  cooldownTurns: 5,
+  progressScoreThreshold: 0.1
 };
 
 export interface ControllerProgressContext {
+  turn?: number;
   plan?: PlanStep[];
   openQuestions?: string[];
   failedAttempts?: unknown[];
   hasBudgetLeft?: boolean;
+  /** TaskState delta accumulated so far in the current turn (loop gate). */
+  currentSignals?: ProgressSignals;
 }
 
 export interface FailedAttemptDraft {
@@ -52,6 +64,26 @@ export interface ControllerDecision {
 export interface ControllerCall {
   name: string;
   args: string;
+}
+
+interface CallRange {
+  offset?: number;
+  limit?: number;
+}
+
+interface BlockedCall {
+  key: string;
+  name: string;
+  args: string;
+  path?: string;
+  range?: CallRange;
+}
+
+interface ProgressRecord {
+  turn: number;
+  progressScore: number;
+  progressed: boolean;
+  signals: ProgressSignals;
 }
 
 const RANGE_KEYS = new Set(["offset", "limit", "start", "end"]);
@@ -99,6 +131,46 @@ export function callKey(name: string, args: string): string {
   return `${name}:${JSON.stringify(normalized)}`;
 }
 
+function parseCallTarget(name: string, rawArgs: string): { path?: string; range?: CallRange } {
+  if (name !== "read_file") return {};
+  try {
+    const parsed = JSON.parse(rawArgs) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object") return {};
+    const path = typeof parsed.path === "string" ? normalizePath(parsed.path) : undefined;
+    const range: CallRange = {
+      ...(typeof parsed.offset === "number" ? { offset: parsed.offset } : {}),
+      ...(typeof parsed.limit === "number" ? { limit: parsed.limit } : {})
+    };
+    return {
+      ...(path ? { path } : {}),
+      ...(range.offset !== undefined || range.limit !== undefined ? { range } : {})
+    };
+  } catch {
+    return {};
+  }
+}
+
+function rangesOverlap(a: CallRange | undefined, b: CallRange | undefined): boolean {
+  if (!a || !b) return true; // full-file read covers any range
+  const startA = a.offset ?? 1;
+  const endA = a.limit === undefined ? Number.POSITIVE_INFINITY : startA + a.limit - 1;
+  const startB = b.offset ?? 1;
+  const endB = b.limit === undefined ? Number.POSITIVE_INFINITY : startB + b.limit - 1;
+  return startA <= endB && startB <= endA;
+}
+
+function hasAnySignal(signals: ProgressSignals | undefined): boolean {
+  if (!signals) return false;
+  return (
+    signals.newFacts > 0 ||
+    signals.newFiles > 0 ||
+    signals.resolvedHypotheses > 0 ||
+    signals.planCompleted > 0 ||
+    signals.testResultChanges > 0 ||
+    signals.diffChanges > 0
+  );
+}
+
 function hasPendingPlan(plan: PlanStep[] | undefined): boolean {
   return Boolean(plan?.some(step => step.status === "pending" || step.status === "in_progress"));
 }
@@ -123,13 +195,21 @@ function planAllowsStop(
  * loop-detected call and stops the run with `stalled` only as a last resort:
  * strategy ladder exhausted, 2 no-progress windows empty, plan closed, and a
  * forced compaction + replan followed by another empty window.
+ *
+ * Interventions are gated: low window progressScore, confirmed loop (>= 2
+ * independent signals), no new file/fact/test in the turn, cooldown >= 5
+ * turns and at most 3 interventions per run.
  */
 export class NextActionController {
   private readonly config: ControllerConfig;
   private strategyIndex = 0;
-  private blockedCall: { key: string; name: string; args: string } | undefined;
+  private blockedCall: BlockedCall | undefined;
   private replanRequested = false;
   private turnsAfterReplan = 0;
+  private readonly history: ProgressRecord[] = [];
+  private interventionCount = 0;
+  private lastInterventionTurn: number | undefined;
+  private implicitTurn = -1;
 
   constructor(config: Partial<ControllerConfig> = {}) {
     this.config = { ...DEFAULT_CONTROLLER_CONFIG, ...config };
@@ -142,6 +222,9 @@ export class NextActionController {
   }
 
   observeProgress(update: ProgressUpdate, context: ControllerProgressContext = {}): ControllerDecision {
+    const turn = this.resolveTurn(context.turn);
+    this.recordProgress(turn, update);
+
     if (update.progressed) {
       this.blockedCall = undefined;
       this.replanRequested = false;
@@ -162,9 +245,11 @@ export class NextActionController {
     if (update.stepsWithoutProgress < windowSize) return { outcome: "none" };
 
     if (!ladderExhausted) {
+      if (!this.canIntervene(turn) || !this.progressGateAllows(turn, context)) return { outcome: "none" };
       const decision = this.intervene(
         `no progress for ${update.stepsWithoutProgress} step(s) without a new fact, file, plan step, test or diff`
       );
+      if (decision.outcome === "intervene") this.noteIntervention(turn);
       if (decision.strategy === "block_and_compact") {
         this.replanRequested = true;
         this.turnsAfterReplan = 0;
@@ -173,10 +258,12 @@ export class NextActionController {
     }
 
     if (!this.replanRequested) {
+      if (!this.canIntervene(turn) || !this.progressGateAllows(turn, context)) return { outcome: "none" };
       // Ladder already exhausted: issue the forced compaction + replan now.
       const decision = this.intervene(
         `no progress for ${update.stepsWithoutProgress} step(s) without a new fact, file, plan step, test or diff`
       );
+      if (decision.outcome === "intervene") this.noteIntervention(turn);
       this.replanRequested = true;
       this.turnsAfterReplan = 0;
       return decision;
@@ -201,9 +288,30 @@ export class NextActionController {
     return { outcome: "none" };
   }
 
-  observeLoop(loop: LoopDetectionResult, call?: ControllerCall): ControllerDecision {
-    if (call) this.blockedCall = { key: callKey(call.name, call.args), name: call.name, args: call.args };
-    return this.intervene(`${loop.type} loop: ${loop.evidence.join("; ")}`, call?.name);
+  observeLoop(loop: LoopDetectionResult, call?: ControllerCall, context: ControllerProgressContext = {}): ControllerDecision {
+    const turn = this.resolveTurn(context.turn);
+    if (!this.loopConfirmed(loop)) return { outcome: "none" };
+    if (!this.progressGateAllows(turn, context)) return { outcome: "none" };
+    if (!this.canIntervene(turn)) return { outcome: "none" };
+    const decision = this.intervene(`${loop.type} loop: ${loop.evidence.join("; ")}`, call?.name);
+    if (decision.outcome === "intervene") {
+      this.noteIntervention(turn);
+      if (decision.strategy === "block_and_compact") {
+        this.replanRequested = true;
+        this.turnsAfterReplan = 0;
+      }
+      if (call) {
+        const target = parseCallTarget(call.name, call.args);
+        this.blockedCall = {
+          key: callKey(call.name, call.args),
+          name: call.name,
+          args: call.args,
+          ...(target.path ? { path: target.path } : {}),
+          ...(target.range ? { range: target.range } : {})
+        };
+      }
+    }
+    return decision;
   }
 
   /** Returns a reason when the call repeats a loop-detected call with cosmetic drift only. */
@@ -213,12 +321,85 @@ export class NextActionController {
       this.blockedCall = undefined;
       return undefined;
     }
+    if (name === "read_file") {
+      const target = parseCallTarget(name, args);
+      if (target.path && this.blockedCall.path && target.path !== this.blockedCall.path) {
+        this.blockedCall = undefined;
+        return undefined;
+      }
+      if (!rangesOverlap(this.blockedCall.range, target.range)) {
+        this.blockedCall = undefined;
+        return undefined;
+      }
+    }
     // Exact repeats stay with the persisted loop guard, which stops the run as failed.
     if (name === this.blockedCall.name && args === this.blockedCall.args) return undefined;
     return (
       `Blocked: tool "${name}" repeats a detected loop with only cosmetic parameter changes. ` +
       "Choose a different tool or a genuinely different target."
     );
+  }
+
+  private resolveTurn(turn: number | undefined): number {
+    if (typeof turn === "number" && Number.isFinite(turn)) {
+      this.implicitTurn = Math.max(this.implicitTurn, turn);
+      return turn;
+    }
+    return ++this.implicitTurn;
+  }
+
+  private recordProgress(turn: number, update: ProgressUpdate): void {
+    this.history.push({
+      turn,
+      progressScore: update.progressScore,
+      progressed: update.progressed,
+      signals: update.signals
+    });
+    const cutoff = turn - this.effectiveWindowSize() * 3;
+    while (this.history.length > 100 || (this.history.length > 0 && this.history[0]!.turn < cutoff)) {
+      this.history.shift();
+    }
+  }
+
+  private windowRecords(turn: number): ProgressRecord[] {
+    const windowSize = this.effectiveWindowSize();
+    return this.history.filter(record => record.turn <= turn && record.turn > turn - windowSize);
+  }
+
+  private hasProgressInWindow(turn: number): boolean {
+    return this.windowRecords(turn).some(record =>
+      record.progressed || record.progressScore > 0 || hasAnySignal(record.signals)
+    );
+  }
+
+  private windowProgressScore(turn: number): number {
+    const records = this.windowRecords(turn);
+    if (records.length === 0) return 0;
+    return records.reduce((sum, record) => sum + record.progressScore, 0) / records.length;
+  }
+
+  private progressGateAllows(turn: number, context: ControllerProgressContext): boolean {
+    if (hasAnySignal(context.currentSignals)) return false;
+    if (this.hasProgressInWindow(turn)) return false;
+    const threshold = this.config.progressScoreThreshold ?? 0.1;
+    return this.windowProgressScore(turn) < threshold;
+  }
+
+  private loopConfirmed(loop: LoopDetectionResult): boolean {
+    return Array.isArray(loop.signals) && loop.signals.length >= 2;
+  }
+
+  private canIntervene(turn: number): boolean {
+    const cap = this.config.maxInterventions ?? 3;
+    if (this.interventionCount >= cap) return false;
+    const cooldown = this.config.cooldownTurns ?? 5;
+    if (this.lastInterventionTurn !== undefined && turn - this.lastInterventionTurn < cooldown) return false;
+    return true;
+  }
+
+  private noteIntervention(turn: number): void {
+    this.interventionCount++;
+    this.lastInterventionTurn = turn;
   }
 
   private nextStrategy(): ControllerStrategy {

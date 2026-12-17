@@ -1588,3 +1588,30 @@ does not stall with pending plan steps and budget left,
 hard difficulty uses wider no-progress window,
 orces compaction and replan before stalling; обновлён env-тест конфига.
 typecheck/build зелёные. Live: не выполнялся (0 токенов).
+
+
+## Stage 5 fix — P4.2 гейт интервенций, cooldown, лимит, подавление FP (2026-12-17)
+
+Ветка ix/stage5-intervention-gate (PR #25). NextActionController:
+интервенция только при низком progressScore за окно (порог 0.1),
+отсутствии прогресса в окне, детекции с >=2 независимыми сигналами
+(LoopDetectionResult.signals), отсутствии нового file/fact/test/diff в
+ходу; cooldown >=5 ходов; лимит 3 интервенции на прогон. LoopDetector:
+list_files исключён из search-loop (давал ложные search_loop по
+JSON-аргументам), search-loop по 0 новым файлам требует 0 найденных
+матчей в обоих запросах, добавлены signals для всех типов; callKey/
+checkToolCall учитывает реальное перекрытие диапазонов 
+ead_file
+(непересекающиеся диапазоны не блокируются как cosmetic drift); ABAB
+исключает продуктивные пары read→search. Agent пробрасывает turn и
+TaskState-дельту хода в гейт. Тесты: 295/295 pass; новые
+
+o intervention when progress in window,
+
+o intervention on a turn with new file fact or test,
+
+espects cooldown, caps interventions per run,
+distinct ranges are not parameter drift,
+changed file re-read is not a loop,
+productive read-search alternation not flagged. typecheck/build зелёные.
+Live: не выполнялся (0 токенов).

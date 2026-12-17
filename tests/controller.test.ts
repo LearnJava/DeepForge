@@ -50,17 +50,18 @@ const loopResult = {
   type: "semantic" as const,
   confidence: 0.95,
   evidence: ["similar call"],
+  signals: ["same-tool", "similarity>=0.8"],
   suggestedStrategy: "switch_tool"
 };
 
 test("changes strategy on stall", () => {
   const controller = new NextActionController({ maxStepsWithoutProgress: 3 });
-  const first = controller.observeProgress(stalled(3));
+  const first = controller.observeProgress(stalled(3), { turn: 0 });
   assert.equal(first.outcome, "intervene");
   assert.equal(first.strategy, "switch_tool");
   assert.ok(first.nextAction);
 
-  const second = controller.observeProgress(stalled(4));
+  const second = controller.observeProgress(stalled(4), { turn: 5 });
   assert.equal(second.outcome, "intervene");
   assert.equal(second.strategy, "narrow_scope");
   assert.notEqual(second.nextAction, first.nextAction);
@@ -69,9 +70,9 @@ test("changes strategy on stall", () => {
 
 test("records failed attempt lesson", () => {
   const controller = new NextActionController({ maxStepsWithoutProgress: 6 });
-  controller.observeLoop(loopResult, { name: "read_file", args: '{"path":"src/a.ts"}' });
-  controller.observeLoop(loopResult, { name: "read_file", args: '{"path":"src/a.ts"}' });
-  const decision = controller.observeLoop(loopResult, { name: "read_file", args: '{"path":"src/a.ts"}' });
+  controller.observeLoop(loopResult, { name: "read_file", args: '{"path":"src/a.ts"}' }, { turn: 0 });
+  controller.observeLoop(loopResult, { name: "read_file", args: '{"path":"src/a.ts"}' }, { turn: 5 });
+  const decision = controller.observeLoop(loopResult, { name: "read_file", args: '{"path":"src/a.ts"}' }, { turn: 10 });
   assert.equal(decision.strategy, "record_lesson");
   assert.ok(decision.failedAttempt);
   assert.ok(decision.failedAttempt.lesson.length > 0);
@@ -80,23 +81,23 @@ test("records failed attempt lesson", () => {
 });
 
 test("stalls only after strategy ladder exhausted", () => {
-  const controller = new NextActionController({ maxStepsWithoutProgress: 2, maxCriticalWindows: 2 });
-  const first = controller.observeProgress(stalled(2));
+  const controller = new NextActionController({ maxStepsWithoutProgress: 2, maxCriticalWindows: 2, maxInterventions: 10 });
+  const first = controller.observeProgress(stalled(2), { turn: 0 });
   assert.equal(first.outcome, "intervene");
   assert.equal(first.strategy, "switch_tool");
-  const second = controller.observeProgress(stalled(3));
+  const second = controller.observeProgress(stalled(3), { turn: 5 });
   assert.equal(second.outcome, "intervene");
   assert.equal(second.strategy, "narrow_scope");
-  const third = controller.observeProgress(stalled(4));
+  const third = controller.observeProgress(stalled(4), { turn: 10 });
   assert.equal(third.outcome, "intervene");
   assert.equal(third.strategy, "record_lesson");
-  const fourth = controller.observeProgress(stalled(5));
+  const fourth = controller.observeProgress(stalled(5), { turn: 15 });
   assert.equal(fourth.outcome, "intervene");
   assert.equal(fourth.strategy, "block_and_compact");
   // next window after compaction+replan must be empty too
-  const afterOne = controller.observeProgress(stalled(6));
+  const afterOne = controller.observeProgress(stalled(6), { turn: 20 });
   assert.equal(afterOne.outcome, "none");
-  const stop = controller.observeProgress(stalled(7));
+  const stop = controller.observeProgress(stalled(7), { turn: 25 });
   assert.equal(stop.outcome, "stop_stalled");
   assert.match(stop.message ?? "", /stalled/i);
 });
@@ -132,23 +133,23 @@ test("hard difficulty uses wider no-progress window", () => {
 });
 
 test("forces compaction and replan before stalling", () => {
-  const controller = new NextActionController({ maxStepsWithoutProgress: 2, maxCriticalWindows: 2 });
-  assert.equal(controller.observeProgress(stalled(2)).outcome, "intervene");
-  assert.equal(controller.observeProgress(stalled(3)).outcome, "intervene");
-  assert.equal(controller.observeProgress(stalled(4)).outcome, "intervene");
-  const block = controller.observeProgress(stalled(5));
+  const controller = new NextActionController({ maxStepsWithoutProgress: 2, maxCriticalWindows: 2, maxInterventions: 10 });
+  assert.equal(controller.observeProgress(stalled(2), { turn: 0 }).outcome, "intervene");
+  assert.equal(controller.observeProgress(stalled(3), { turn: 5 }).outcome, "intervene");
+  assert.equal(controller.observeProgress(stalled(4), { turn: 10 }).outcome, "intervene");
+  const block = controller.observeProgress(stalled(5), { turn: 15 });
   assert.equal(block.outcome, "intervene");
   assert.equal(block.strategy, "block_and_compact");
   assert.equal(block.forceCompaction, true);
   assert.ok(block.openQuestion && block.openQuestion.length > 0);
   // A progress turn in the next window resets the replan; no stop.
-  assert.equal(controller.observeProgress(progressed()).outcome, "none");
+  assert.equal(controller.observeProgress(progressed(), { turn: 20 }).outcome, "none");
   // The ladder is exhausted, so a fresh no-progress cycle re-issues compaction
   // and waits for another empty window before stopping.
   let sawFreshCompaction = false;
   let stopped = false;
   for (let steps = 2; steps <= 12; steps++) {
-    const d = controller.observeProgress(stalled(steps));
+    const d = controller.observeProgress(stalled(steps), { turn: 25 + (steps - 2) * 5 });
     if (d.outcome === "intervene" && d.strategy === "block_and_compact" && d.forceCompaction) sawFreshCompaction = true;
     if (d.outcome === "stop_stalled") {
       assert.equal(sawFreshCompaction, true);
@@ -165,10 +166,24 @@ test("no cosmetic param drift", () => {
   controller.observeLoop(loopResult, {
     name: "read_file",
     args: '{"path":"src/a.ts","offset":1,"limit":10}'
-  });
-  assert.ok(controller.checkToolCall("read_file", '{"limit":20,"path":"./SRC/A.TS","offset":50}'));
+  }, { turn: 0 });
+  // overlapping range + cosmetic key/case drift is blocked
+  assert.ok(controller.checkToolCall("read_file", '{"limit":20,"path":"./SRC/A.TS","offset":5}'));
   assert.equal(controller.checkToolCall("read_file", '{"path":"src/b.ts"}'), undefined);
   assert.equal(controller.checkToolCall("search_text", '{"query":"a"}'), undefined);
+});
+
+test("distinct ranges are not parameter drift", () => {
+  const controller = new NextActionController({ maxStepsWithoutProgress: 6 });
+  controller.observeLoop(loopResult, {
+    name: "read_file",
+    args: '{"path":"src/a.ts","offset":1,"limit":10}'
+  }, { turn: 0 });
+  assert.equal(
+    controller.checkToolCall("read_file", '{"path":"src/a.ts","offset":50,"limit":20}'),
+    undefined,
+    "a genuinely different non-overlapping range must not be blocked as cosmetic drift"
+  );
 });
 
 test("Agent.run stops with stalled status after critical no-progress windows", async () => {
@@ -183,7 +198,13 @@ test("Agent.run stops with stalled status after critical no-progress windows", a
     tools: [fakeTool("echo")],
     traceEnabled: true,
     maxTurns: 10,
-    progress: { enabled: true, maxStepsWithoutProgress: 1, maxTokensWithoutProgress: 100_000 }
+    progress: {
+      enabled: true,
+      maxStepsWithoutProgress: 1,
+      maxTokensWithoutProgress: 100_000,
+      maxInterventions: 10,
+      cooldownTurns: 1
+    }
   });
   const result = await agent.run("task", "controller-stall");
   assert.equal(result.status, "stalled");
@@ -191,6 +212,51 @@ test("Agent.run stops with stalled status after critical no-progress windows", a
   const task = await new TaskStore(ws).loadTaskState("controller-stall");
   assert.equal(task.status, "ok");
   if (task.status === "ok") assert.ok(task.state.nextAction.length > 0);
+});
+
+test("no intervention when progress in window", () => {
+  const controller = new NextActionController({ maxStepsWithoutProgress: 6 });
+  assert.equal(controller.observeProgress(progressed(), { turn: 0 }).outcome, "none");
+  const decision = controller.observeLoop(loopResult, { name: "read_file", args: '{"path":"src/a.ts"}' }, { turn: 1 });
+  assert.equal(decision.outcome, "none");
+});
+
+test("no intervention on a turn with new file fact or test", () => {
+  const controller = new NextActionController({ maxStepsWithoutProgress: 6 });
+  const call = { name: "read_file", args: '{"path":"src/a.ts"}' };
+  const noSignals = {
+    progressScore: 0,
+    signals: { newFacts: 0, newFiles: 0, resolvedHypotheses: 0, planCompleted: 0, testResultChanges: 0, diffChanges: 0 },
+    progressed: false,
+    stalled: false,
+    stepsWithoutProgress: 0,
+    tokensWithoutProgress: 0
+  };
+  for (const signals of [
+    { ...noSignals.signals, newFiles: 1 },
+    { ...noSignals.signals, newFacts: 1 },
+    { ...noSignals.signals, testResultChanges: 1 }
+  ]) {
+    const decision = controller.observeLoop(loopResult, call, { turn: 0, currentSignals: signals });
+    assert.equal(decision.outcome, "none", JSON.stringify(signals));
+  }
+});
+
+test("respects cooldown", () => {
+  const controller = new NextActionController({ maxStepsWithoutProgress: 6, cooldownTurns: 5, maxInterventions: 10 });
+  const call = { name: "read_file", args: '{"path":"src/a.ts"}' };
+  assert.equal(controller.observeLoop(loopResult, call, { turn: 0 }).outcome, "intervene");
+  assert.equal(controller.observeLoop(loopResult, call, { turn: 4 }).outcome, "none");
+  assert.equal(controller.observeLoop(loopResult, call, { turn: 5 }).outcome, "intervene");
+});
+
+test("caps interventions per run", () => {
+  const controller = new NextActionController({ maxStepsWithoutProgress: 6, maxInterventions: 3, cooldownTurns: 0 });
+  const call = { name: "read_file", args: '{"path":"src/a.ts"}' };
+  assert.equal(controller.observeLoop(loopResult, call, { turn: 0 }).outcome, "intervene");
+  assert.equal(controller.observeLoop(loopResult, call, { turn: 1 }).outcome, "intervene");
+  assert.equal(controller.observeLoop(loopResult, call, { turn: 2 }).outcome, "intervene");
+  assert.equal(controller.observeLoop(loopResult, call, { turn: 3 }).outcome, "none");
 });
 
 test("observe-only detects but does not intervene", async () => {
@@ -229,33 +295,37 @@ test("observe-only detects but does not intervene", async () => {
 
 test("Agent.run records lesson and blocks cosmetic drift after loop.detected", async () => {
   const ws = await tempWorkspace();
-  for (const name of ["a.txt", "b.txt", "c.txt"]) {
-    await fs.writeFile(path.join(ws, name), Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join("\n"));
-  }
-  const read = (id: string, file: string, offset: number) =>
-    toolCallResult([{ id, name: "read_file", arguments: JSON.stringify({ path: file, offset, limit: 10 }) }]);
+  let n = 0;
+  // Repeating a low-similarity tool with no TaskState progress trips the
+  // semantic detector once the gate's window has no progress signals.
   const provider = new ScriptedProvider([
-    read("c1", "a.txt", 1),
-    read("c2", "a.txt", 5),
-    read("c3", "b.txt", 1),
-    read("c4", "b.txt", 5),
-    read("c5", "c.txt", 1),
-    read("c6", "c.txt", 5),
-    read("c7", "c.txt", 15),
+    () => toolCallResult([{ id: `c${++n}`, name: "echo", arguments: JSON.stringify({ n }) }]),
+    () => toolCallResult([{ id: `c${++n}`, name: "echo", arguments: JSON.stringify({ n }) }]),
+    () => toolCallResult([{ id: `c${++n}`, name: "echo", arguments: JSON.stringify({ n }) }]),
+    () => toolCallResult([{ id: `c${++n}`, name: "echo", arguments: JSON.stringify({ n }) }]),
     textResult("done")
   ]);
   const { agent } = makeAgent({
     provider,
     workspace: ws,
-    tools: createFsTools(),
-    traceEnabled: true
+    tools: [fakeTool("echo")],
+    traceEnabled: true,
+    progress: {
+      enabled: true,
+      maxStepsWithoutProgress: 6,
+      maxTokensWithoutProgress: 100_000,
+      maxInterventions: 10,
+      cooldownTurns: 1
+    }
   });
   const result = await agent.run("task", "controller-loop");
   assert.equal(result.status, "completed");
   const { events } = await readTrace(new SessionStore(ws).sessionPath("controller-loop", "trace.jsonl"));
   const detected = events.filter(e => e.type === "loop.detected");
   assert.ok(detected.length >= 3);
-  assert.ok(detected.every(e => typeof e.payload.nextAction === "string"));
+  const interventions = detected.filter(e => typeof e.payload.controllerStrategy === "string");
+  assert.ok(interventions.length >= 1);
+  assert.ok(interventions.every(e => typeof e.payload.nextAction === "string"));
   assert.ok(detected.some(e => e.payload.controllerStrategy === "record_lesson"));
   const task = await new TaskStore(ws).loadTaskState("controller-loop");
   assert.equal(task.status, "ok");

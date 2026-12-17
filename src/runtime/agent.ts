@@ -56,7 +56,8 @@ import type { ContextPack, LayerBudgets } from "../context/types.js";
 import { inspectDiff, type DiffAnalysis } from "../quality/diff-inspector.js";
 import { formatCompletionFeedback, verifyCompletion } from "../quality/completion-verifier.js";
 import { SideEffectPolicy } from "../quality/policy.js";
-import { DEFAULT_PROGRESS_CONFIG, ProgressTracker, type ProgressConfig } from "../progress/tracker.js";
+import { DEFAULT_PROGRESS_CONFIG, ProgressTracker, type ProgressConfig, type ProgressSignals } from "../progress/tracker.js";
+import type { TaskState } from "../task/types.js";
 import {
   DEFAULT_LOOP_DETECTION_CONFIG,
   LoopDetector,
@@ -138,6 +139,9 @@ export interface AgentOptions {
   progress?: ProgressConfig & Partial<LoopDetectionConfig> & {
     controllerEnabled?: boolean;
     difficulty?: "small" | "medium" | "hard";
+    maxInterventions?: number;
+    cooldownTurns?: number;
+    progressScoreThreshold?: number;
   };
   /** Project/Error Memory (Stage 7.1); config.memory. */
   memory?: { enabled: boolean };
@@ -376,7 +380,10 @@ export class Agent {
       ? new NextActionController({
           maxStepsWithoutProgress: progressConfig.maxStepsWithoutProgress,
           maxCriticalWindows: 2,
-          difficulty: progressOptions?.difficulty ?? "medium"
+          difficulty: progressOptions?.difficulty ?? "medium",
+          ...(progressOptions?.maxInterventions !== undefined ? { maxInterventions: progressOptions.maxInterventions } : {}),
+          ...(progressOptions?.cooldownTurns !== undefined ? { cooldownTurns: progressOptions.cooldownTurns } : {}),
+          ...(progressOptions?.progressScoreThreshold !== undefined ? { progressScoreThreshold: progressOptions.progressScoreThreshold } : {})
         })
       : undefined;
     let controllerForceCompaction = false;
@@ -464,10 +471,12 @@ export class Agent {
       });
       const currentState = taskStateUpdater.getState();
       const decision = controller?.observeProgress(update, {
+        turn,
         plan: currentState.plan,
         openQuestions: currentState.openQuestions,
         failedAttempts: currentState.failedAttempts,
-        hasBudgetLeft: this.checkBudget(totals) === undefined
+        hasBudgetLeft: this.checkBudget(totals) === undefined,
+        currentSignals: update.signals
       });
       if (update.stalled && !progressWasStalled) {
         await trace?.append("progress.stalled", {
@@ -488,7 +497,8 @@ export class Agent {
     const observeToolLoop = async (
       turn: number,
       call: { id: string; name: string; arguments: string },
-      message: ChatMessage
+      message: ChatMessage,
+      currentSignals?: ProgressSignals
     ): Promise<void> => {
       if (!loopDetector) return;
       let fileHash: string | undefined;
@@ -513,7 +523,11 @@ export class Agent {
         ...(fileHash ? { fileHash } : {})
       });
       if (!detection) return;
-      const decision = controller?.observeLoop(detection, { name: call.name, args: call.arguments });
+      const decision = controller?.observeLoop(
+        detection,
+        { name: call.name, args: call.arguments },
+        { turn, ...(currentSignals ? { currentSignals } : {}) }
+      );
       if (decision) await applyControllerDecision(decision);
       await trace?.append("loop.detected", {
         turn,
@@ -772,6 +786,7 @@ export class Agent {
       // messages so the assistant/tool pairing stays valid for the API.
       const executable = calls.slice(0, this.options.maxToolCallsPerTurn);
       const overflow = calls.slice(this.options.maxToolCallsPerTurn);
+      const turnStartState = snapshotTaskState(taskStateUpdater.getState());
 
       for (const call of [...executable, ...overflow]) {
         totals.toolCalls++;
@@ -790,7 +805,7 @@ export class Agent {
         }
         if (!isOverflow && !blockedReason) {
           await syncMemory();
-          await observeToolLoop(turn, call, toolMessage);
+          await observeToolLoop(turn, call, toolMessage, taskStateDeltaSignals(turnStartState, taskStateUpdater.getState()));
         }
         await trace?.append("tool.called", {
           turn,
@@ -1432,6 +1447,56 @@ function writtenPaths(name: string, args: unknown, workspace: string): string[] 
 
 function normalizeRelPath(filePath: string): string {
   return filePath.replace(/\\/g, "/");
+}
+
+interface TaskStateSnapshot {
+  facts: Set<string>;
+  files: Set<string>;
+  plan: Map<string, string>;
+  tests: Map<string, string>;
+  changed: Set<string>;
+}
+
+function snapshotTaskState(state: TaskState): TaskStateSnapshot {
+  return {
+    facts: new Set(state.verifiedFacts.map(f => `${f.claim}\0${f.evidenceId}`)),
+    files: new Set(state.inspectedFiles.map(f => `${normalizeRelPath(f.path)}\0${f.hash}`)),
+    plan: new Map(state.plan.map(s => [s.id, s.status])),
+    tests: new Map(state.testResults.map(t => [t.command, `${t.result}\0${t.summary}`])),
+    changed: new Set(state.changedFiles.map(f => normalizeRelPath(f.path)))
+  };
+}
+
+/** TaskState-element delta accumulated within one turn (used by the loop gate). */
+function taskStateDeltaSignals(before: TaskStateSnapshot, after: TaskState): ProgressSignals {
+  let newFacts = 0;
+  let newFiles = 0;
+  let planCompleted = 0;
+  let testResultChanges = 0;
+  let diffChanges = 0;
+  for (const fact of after.verifiedFacts) {
+    if (!before.facts.has(`${fact.claim}\0${fact.evidenceId}`)) newFacts++;
+  }
+  for (const file of after.inspectedFiles) {
+    if (!before.files.has(`${normalizeRelPath(file.path)}\0${file.hash}`)) newFiles++;
+  }
+  for (const step of after.plan) {
+    if (before.plan.get(step.id) !== step.status) planCompleted++;
+  }
+  for (const test of after.testResults) {
+    if (before.tests.get(test.command) !== `${test.result}\0${test.summary}`) testResultChanges++;
+  }
+  for (const changed of after.changedFiles) {
+    if (!before.changed.has(normalizeRelPath(changed.path))) diffChanges++;
+  }
+  return {
+    newFacts,
+    newFiles,
+    resolvedHypotheses: 0,
+    planCompleted,
+    testResultChanges,
+    diffChanges
+  };
 }
 
 function isTestCommand(command: string): boolean {
