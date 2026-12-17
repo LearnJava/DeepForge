@@ -1547,3 +1547,25 @@ gates.json не менялись. Live-прогон: не выполнялся (
 
 ### Следующий шаг
 P3 — аблация «детектор без контроллера» (N=3, лимит 6M).
+
+
+## Stage 5 fix — P3 аблация «детектор без контроллера» (2026-12-17)
+
+Ветка `docs/s5-ablation`. Прогоны `s5-ablate-b1/b2/b3` (`--progress on
+--controller off`): success 6/9, 6/9, 7/9 (median 6/9 = 0.667) против
+baseline 7/9 и candidate с контроллером 5/9; total tokens 7 378 501
+(2 617 434 + 2 344 289 + 2 416 778). Вывод: контроллер — главный источник
+вреда (medium-02 0/3 → 3/3, hard-ext 0/3 → 1/3, Hard repeatedActions median
+13 vs 23); ложные детекции (127/160 FP) — вход контроллера, поэтому P4
+чинит оба, начиная с контроллера. Вывод и таблица — в
+`benchmarks/reviews/stage-5/diagnosis.md` §5. Добавлен
+`benchmarks/fixtures/lumen-known-red.txt` (pristine SHA, exit 101).
+Владелец поднял лимит фазы до 30M (ADR-015); пороги `gates.json` не
+менялись.
+
+### Live-прогон
+`npm run benchmark -- --all --progress on --controller off` × 3 → 7 378 501
+токенов (в лимите 30M, ADR-015).
+
+### Следующий шаг
+P4 — фиксы Stage 5 (mock, 0 токенов), начиная с контроллера.
