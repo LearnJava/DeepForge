@@ -354,6 +354,37 @@ test("blocks re-read of unchanged inspected file after strategy change", async (
   assert.ok(blocked, "second read of unchanged inspected file must be served from cache, not re-executed");
 });
 
+test("strategy change still allows reading a distinct range", async () => {
+  const ws = await tempWorkspace();
+  await fs.writeFile(path.join(ws, "a.txt"), Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join("\n"));
+  let n = 0;
+  const provider = new ScriptedProvider([
+    toolCallResult([{ id: "r1", name: "read_file", arguments: JSON.stringify({ path: "a.txt", offset: 1, limit: 10 }) }]),
+    () => toolCallResult([{ id: `e${++n}`, name: "echo", arguments: JSON.stringify({ n }) }]),
+    toolCallResult([{ id: "r2", name: "read_file", arguments: JSON.stringify({ path: "a.txt", offset: 20, limit: 10 }) }]),
+    textResult("done")
+  ]);
+  const { agent } = makeAgent({
+    provider,
+    workspace: ws,
+    tools: [...createFsTools(), fakeTool("echo")],
+    traceEnabled: true,
+    progress: {
+      enabled: true,
+      maxStepsWithoutProgress: 1,
+      maxTokensWithoutProgress: 100_000,
+      maxInterventions: 10,
+      cooldownTurns: 1
+    }
+  });
+  const result = await agent.run("task", "strategy-range");
+  assert.equal(result.status, "completed");
+  const toolMessages = provider.requests[3]!.messages.filter(m => m.role === "tool");
+  const rangeResult = toolMessages[toolMessages.length - 1]!.content ?? "";
+  assert.match(rangeResult, /line 20/);
+  assert.doesNotMatch(rangeResult, /Not re-read/);
+});
+
 test("observe-only detects but does not intervene", async () => {
   const ws = await tempWorkspace();
   await fs.writeFile(path.join(ws, "a.txt"), Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join("\n"));

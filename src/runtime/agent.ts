@@ -1037,6 +1037,7 @@ export class Agent {
     // so an edited file always misses even before TTL expiry.
     let readPath: string | undefined;
     let readHash: string | undefined;
+    let readStateHash: string | undefined;
     if (call.name === "read_file" && args && typeof args === "object") {
       const input = args as { path?: unknown };
       if (typeof input.path === "string" && !isSensitivePath(input.path)) {
@@ -1050,40 +1051,34 @@ export class Agent {
             if (!raw.includes(0)) {
               readPath = target;
               readHash = hashContent(raw);
+              // TaskState inspectedFiles hashes use sha1 (autoFillTaskState).
+              readStateHash = createHash("sha1").update(raw).digest("hex");
             }
           }
         } catch { /* missing/unreadable: let the tool report it */ }
       }
     }
 
-    // P4.3: after a strategy change, preserve knowledge and do not re-read an
-    // inspected file whose content hash is unchanged; reuse the session cache
-    // (3.7) / shouldReread (6.5) or return the recorded finding.
-    if (strategyChanged && call.name === "read_file" && readPath && readHash && args && typeof args === "object") {
+    // P4.3: an inspected file whose content hash is unchanged is not re-read
+    // through a full-file call (shouldReread 6.5 / file-cache 3.7). Ranged
+    // reads of distinct ranges remain allowed: they are not proved to repeat
+    // known content and blocking them loses information (hard-ext failure).
+    const fullRead = cacheableReadArg(call.name, args) !== undefined;
+    const fullReadTarget = (): { inputPath: string; entry: TaskState["inspectedFiles"][number] } | undefined => {
+      if (!fullRead || !readPath || !readHash || !readStateHash || !args || typeof args !== "object") return undefined;
       const inputPath = (args as { path?: unknown }).path;
-      if (typeof inputPath === "string") {
-        const wanted = normalizeRelPath(inputPath).replace(/^\.\//, "");
-        const entry = taskStateUpdater.getState().inspectedFiles.find(
-          file => normalizeRelPath(file.path).replace(/^\.\//, "") === wanted
-        );
-        if (entry && entry.hash === readHash) {
-          const cached = this.fileCache.get(readPath, readHash);
-          await trace?.append("file.cache_hit", {
-            path: inputPath,
-            hash: readHash,
-            summary: cached?.summary ?? entry.finding,
-            progress: false,
-            blocked: true,
-            decision: "shouldReread"
-          });
-          content = cached
-            ? truncateToolOutput(cached.content, this.options.maxToolOutputChars)
-            : `Not re-read: ${inputPath} was inspected before the strategy change and its content is unchanged (hash ${readHash}). Finding: ${entry.finding || "(none)"}.`;
-          this.recordRepeat(state, key, content);
-          return this.respondTool(sessionId, messages, call, content);
-        }
-      }
-    }
+      if (typeof inputPath !== "string") return undefined;
+      const wanted = normalizeRelPath(inputPath).replace(/^\.\//, "");
+      const entry = taskStateUpdater.getState().inspectedFiles.find(
+        file => normalizeRelPath(file.path).replace(/^\.\//, "") === wanted
+      );
+      if (!entry || entry.hash !== readStateHash) return undefined;
+      return { inputPath, entry };
+    };
+    const unchangedNotice = (target: { inputPath: string; entry: TaskState["inspectedFiles"][number] }): string => {
+      const where = strategyChanged ? "was inspected before the strategy change" : "was already inspected";
+      return `Not re-read: ${target.inputPath} ${where} and its content is unchanged (hash ${readHash}). Finding: ${target.entry.finding || "(none)"}.`;
+    };
 
     // Stage 7.2 project cache: file content, read-only tool results, context pack.
     let projectCacheLevel: "file" | "tool" | undefined;
@@ -1110,7 +1105,10 @@ export class Agent {
             ...(call.name === "read_file" ? { path: (args as { path: string }).path } : {}),
             hash: projectCacheHash
           });
-          content = truncateToolOutput(hit, this.options.maxToolOutputChars);
+          const target = projectCacheLevel === "file" ? fullReadTarget() : undefined;
+          content = target
+            ? unchangedNotice(target)
+            : truncateToolOutput(hit, this.options.maxToolOutputChars);
           this.recordRepeat(state, key, content);
           return this.respondTool(sessionId, messages, call, content);
         }
@@ -1134,7 +1132,27 @@ export class Agent {
           blocked: true,
           decision: "shouldReread"
         });
-        content = truncateToolOutput(cached.content, this.options.maxToolOutputChars);
+        const target = fullReadTarget();
+        content = target
+          ? unchangedNotice(target)
+          : truncateToolOutput(cached.content, this.options.maxToolOutputChars);
+        this.recordRepeat(state, key, content);
+        return this.respondTool(sessionId, messages, call, content);
+      }
+    }
+
+    if (strategyChanged) {
+      const target = fullReadTarget();
+      if (target) {
+        await trace?.append("file.cache_hit", {
+          path: target.inputPath,
+          hash: readHash,
+          summary: target.entry.finding,
+          progress: false,
+          blocked: true,
+          decision: "shouldReread"
+        });
+        content = unchangedNotice(target);
         this.recordRepeat(state, key, content);
         return this.respondTool(sessionId, messages, call, content);
       }

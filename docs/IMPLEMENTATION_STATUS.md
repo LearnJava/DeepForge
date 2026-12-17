@@ -1652,3 +1652,29 @@ docs/questions/S5-smoke.md, артефакты — enchmarks/reviews/stage-5/sm
 (hard-ext-01 40 ходов/959 030 tok; medium-02 filesRead 16/repActions 0;
 small-01 completed success/0 интервенций). P5 суммарно 2 298 523 токенов
 (≤3M). Артефакты enchmarks/reviews/stage-5/smoke-2/. P6 разрешён.
+
+
+## Stage 5 fix — итерация 2 FAIL и фикс P4.3-reread (2026-12-17)
+
+Итерация 2 P6 (enchmarks/reviews/stage-5-i2/REPORT.md): FAIL —
+successRate 0.6667 < 0.7778 (6/9,6/9,5/9,7/9,6/9 против baseline
+6/9,7/9,7/9), 
+epeatedActionsHardReduction -0.2500; probes, wiring
+(5 strategyChangeAfterLoop), veto (0), falseInterventions (1), observational
+— PASS. Baseline N=3 8 155 734 токенов; candidate N=5 12 826 407 токенов.
+
+Диагностика: (1) P4.3 guard после смены стратегии блокировал любое чтение
+инспектированного файла, включая новый диапазон (hard-ext-01 c5:
+command.go 1080/180 заблокирован после switch_tool на turn 2 — модель не
+увидела вторую половину файла); (2) cache-hit неизменённого полного файла
+возвращал прежний контент, который 
+epeatedActions считал повтором
+(hard-lumen 6–11 повторов, 5–7 file.cache_hit на прогон).
+
+Ветка ix/stage5-reread-guard (PR #29): guard только для полного чтения
+(shouldReread/file-cache 3.7), неизменённый inspected-файл возвращает
+явный Not re-read notice (session/project cache hit) вместо повторного
+контента; ranged-чтения других диапазонов разрешены. Тесты 299/299 pass
+(+strategy change still allows reading a distinct range, обновлены
+ожидания hit on unchanged hash и stale cache must miss after edit на
+Not re-read при сохранении cache-hit trace/stats). typecheck/build зелёные.
