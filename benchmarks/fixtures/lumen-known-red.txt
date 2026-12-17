@@ -1,0 +1,24 @@
+Lumen known-red tests on pristine pinned SHA 4ac38d59ccb2111fca5784324bc178d6dbb00870
+(toolchain 1.97.0, CARGO_TARGET_DIR=.claude/bench-target, warm sccache)
+Commands:
+  cargo test -p lumen-layout -p lumen-paint        -> exit 101
+  cargo test -p lumen-paint --no-fail-fast         -> exit 101
+
+lumen-layout --lib (6202 passed; 1 failed; 6 ignored):
+  FAILED box_tree::tests::block_flow_trampoline::deep_chain_with_margins_collapses_through_the_trampoline
+    panicked at crates/engine/layout/src/box_tree/tests/block_flow_trampoline.rs:226:9
+    a 200000-deep margin-collapse chain took 5.2320386s vs 315.3735ms for a quarter of the depth
+    (x16.6; linear is ~x4, quadratic ~x16) — looks like the BUG-1026 O(depth²) margin-collapse walk regressed
+
+lumen-paint --lib (1547 passed; 1 failed; 4 ignored):
+  FAILED display_list::text_and_images::empty_cells_hide_ignored_under_border_collapse (BUG-1849 cluster)
+
+lumen-paint --test all (24 passed; 5 failed):
+  FAILED cases::snapshot_tests::cyrillic_text (DrawText zero-width snapshot)
+  FAILED cases::snapshot_tests::nested_blocks_paint_order (DrawText zero-width snapshot)
+  FAILED cases::snapshot_tests::line_wrap_two_lines (DrawText zero-width snapshot)
+  FAILED cases::snapshot_tests::single_paragraph (DrawText zero-width snapshot)
+  FAILED cases::snapshot_tests::paragraph_with_background (DrawText zero-width snapshot)
+
+Note: guard `lumen-crates-tests` is exit 101 both pre- and post-run on pristine SHA;
+these failures are pre-existing and must not be counted as a regression.
