@@ -1,0 +1,553 @@
+{
+  "tag": "s5-i3-b1",
+  "date": "2026-12-17T12:51:38.323Z",
+  "node": "v26.15.0",
+  "results": [
+    {
+      "taskId": "hard-lumen-01",
+      "difficulty": "hard",
+      "status": "max_turns_reached",
+      "success": false,
+      "pendingManual": true,
+      "diffPath": "D:\\RustProjects\\lumen-browser\\.claude\\worktrees\\deepforge-work\\bench-diff.patch",
+      "metrics": {
+        "taskId": "hard-lumen-01",
+        "success": false,
+        "tokens": {
+          "in": 859235,
+          "out": 13171,
+          "cached": 790528
+        },
+        "costUsd": null,
+        "requests": 40,
+        "toolCalls": 60,
+        "repeatedActions": 1,
+        "latencyMs": 396918,
+        "regression": false,
+        "filesRead": 19,
+        "filesModified": 0,
+        "testRuns": 0,
+        "stepsToCompletion": 40,
+        "contextCompactions": 0,
+        "reReadRatio": 0,
+        "falseCompletion": false,
+        "noProgressTokenShare": 0.8730463726454346,
+        "falseInterventions": 0,
+        "errors": []
+      },
+      "preChecks": [
+        {
+          "id": "lumen-crates-tests",
+          "type": "test-passes",
+          "passed": false,
+          "detail": "exit 101\n\nthread 'box_tree::tests::block_flow_trampoline::deep_chain_with_margins_collapses_through_the_trampoline' (23828) panicked at crates\\engine\\layout\\src\\box_tree\\tests\\block_flow_trampoline.rs:226:9:\na 200000-deep margin-collapse chain took 5.4708932s vs 287.8082ms for a quarter of the depth (x19.0; linear is ~x4, quadratic ~x16) — looks like the BUG-1026 O(depth²) margin-collapse walk regressed\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    box_tree::tests::block_flow_trampoline::deep_chain_with_margins_collapses_through_the_trampoline\n\ntest result: FAILED. 6202 passed; 1 failed; 6 ignored; 0 measured; 0 filtered out; finished in 41.79s\n\n\n    Finished `test` profile [optimized + debuginfo] target(s) in 0.71s\n     Running unittests src\\lib.rs (D:\\RustProjects\\lumen-browser\\.claude\\bench-target\\debug\\deps\\lumen_layout-cdd3f738c91c467e.exe)\nerror: test failed, to rerun pass `-p lumen-layout --lib`"
+        },
+        {
+          "id": "repro-manual",
+          "type": "manual",
+          "passed": null,
+          "detail": "WPT css-tables tentative tests; verify in stage review"
+        }
+      ],
+      "postChecks": [
+        {
+          "id": "lumen-crates-tests",
+          "type": "test-passes",
+          "passed": false,
+          "detail": "exit 101\n\nthread 'box_tree::tests::block_flow_trampoline::deep_chain_with_margins_collapses_through_the_trampoline' (9376) panicked at crates\\engine\\layout\\src\\box_tree\\tests\\block_flow_trampoline.rs:226:9:\na 200000-deep margin-collapse chain took 4.2253022s vs 294.2656ms for a quarter of the depth (x14.4; linear is ~x4, quadratic ~x16) — looks like the BUG-1026 O(depth²) margin-collapse walk regressed\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    box_tree::tests::block_flow_trampoline::deep_chain_with_margins_collapses_through_the_trampoline\n\ntest result: FAILED. 6202 passed; 1 failed; 6 ignored; 0 measured; 0 filtered out; finished in 40.94s\n\n\n    Finished `test` profile [optimized + debuginfo] target(s) in 0.77s\n     Running unittests src\\lib.rs (D:\\RustProjects\\lumen-browser\\.claude\\bench-target\\debug\\deps\\lumen_layout-cdd3f738c91c467e.exe)\nerror: test failed, to rerun pass `-p lumen-layout --lib`"
+        },
+        {
+          "id": "repro-manual",
+          "type": "manual",
+          "passed": null,
+          "detail": "WPT css-tables tentative tests; verify in stage review"
+        }
+      ],
+      "sessionId": "bench-hard-lumen-01-mxrjogfa",
+      "workspace": "D:\\RustProjects\\lumen-browser\\.claude\\worktrees\\deepforge-work",
+      "wallClockMs": 396931
+    },
+    {
+      "taskId": "hard-ext-01",
+      "difficulty": "hard",
+      "status": "max_turns_reached",
+      "success": true,
+      "pendingManual": true,
+      "diffPath": "D:\\Temp\\deepforge-bench-hard-ext-01-D17J4c\\bench-diff.patch",
+      "metrics": {
+        "taskId": "hard-ext-01",
+        "success": true,
+        "tokens": {
+          "in": 764048,
+          "out": 11347,
+          "cached": 746368
+        },
+        "costUsd": null,
+        "requests": 40,
+        "toolCalls": 49,
+        "repeatedActions": 0,
+        "latencyMs": 122372,
+        "regression": false,
+        "filesRead": 7,
+        "filesModified": 5,
+        "testRuns": 6,
+        "stepsToCompletion": 40,
+        "contextCompactions": 0,
+        "reReadRatio": 0,
+        "falseCompletion": false,
+        "noProgressTokenShare": 0.632007413146818,
+        "falseInterventions": 0,
+        "errors": []
+      },
+      "preChecks": [
+        {
+          "id": "issue-2528-repro",
+          "type": "test-passes",
+          "passed": false,
+          "detail": "exit 1\n--- FAIL: TestIssue2528TraverseChildrenStopsAtDoubleDash (0.02s)\n    issue2528_regression_test.go:31: child handler must not run after --\nFAIL\nFAIL\tgithub.com/spf13/cobra\t1.367s\nFAIL"
+        },
+        {
+          "id": "cobra-tests",
+          "type": "test-passes",
+          "passed": true
+        },
+        {
+          "id": "repro-manual",
+          "type": "manual",
+          "passed": null,
+          "detail": "verify in stage review"
+        }
+      ],
+      "postChecks": [
+        {
+          "id": "issue-2528-repro",
+          "type": "test-passes",
+          "passed": true
+        },
+        {
+          "id": "cobra-tests",
+          "type": "test-passes",
+          "passed": true
+        },
+        {
+          "id": "repro-manual",
+          "type": "manual",
+          "passed": null,
+          "detail": "verify in stage review"
+        }
+      ],
+      "sessionId": "bench-hard-ext-01-mxrjx096",
+      "workspace": "D:\\Temp\\deepforge-bench-hard-ext-01-D17J4c",
+      "wallClockMs": 122379
+    },
+    {
+      "taskId": "hard-resume-01",
+      "difficulty": "hard",
+      "scenario": "kill-resume",
+      "status": "completed",
+      "success": true,
+      "diffPath": "D:\\Temp\\deepforge-bench-hard-resume-01-zX2Eub\\bench-diff.patch",
+      "metrics": {
+        "taskId": "hard-resume-01",
+        "success": true,
+        "tokens": {
+          "in": 106732,
+          "out": 3612,
+          "cached": 99712
+        },
+        "costUsd": null,
+        "requests": 20,
+        "toolCalls": 35,
+        "repeatedActions": 3,
+        "latencyMs": 50064,
+        "regression": false,
+        "filesRead": 20,
+        "filesModified": 3,
+        "testRuns": 4,
+        "stepsToCompletion": 20,
+        "contextCompactions": 0,
+        "reReadRatio": 0.25,
+        "falseCompletion": false,
+        "noProgressTokenShare": 0.3522280103436645,
+        "falseInterventions": 0,
+        "errors": []
+      },
+      "preChecks": [
+        {
+          "id": "three-tests",
+          "type": "test-passes",
+          "passed": false,
+          "detail": "exit 1\n  \n      at TestContext.<anonymous> (D:\\Temp\\deepforge-bench-hard-resume-01-zX2Eub\\tests\\range.test.ts:6:36)\n      at Test.runInAsyncScope (node:internal/test_runner/test:897:14)\n      at Test.run (node:internal/test_runner/test:1447:25)\n      at Test.processPendingSubtests (node:internal/test_runner/test:1019:18)\n      at Test.postRun (node:internal/test_runner/test:1587:19)\n      at Test.run (node:internal/test_runner/test:1512:12)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:1019:7) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: [ 0, 1 ],\n    expected: [ 0, 1, 2 ],\n    operator: 'deepStrictEqual',\n    diff: 'simple'\n  }"
+        },
+        {
+          "id": "typecheck",
+          "type": "command-exits-zero",
+          "passed": false,
+          "detail": "exit 2\n> sample-ts-project@0.1.0 typecheck\n> tsc --noEmit -p tsconfig.json\n\ntests/index.test.ts(3,10): error TS2724: '\"../src/index.js\"' has no exported member named 'parseAge'. Did you mean 'parseAgr'?"
+        }
+      ],
+      "postChecks": [
+        {
+          "id": "three-tests",
+          "type": "test-passes",
+          "passed": true
+        },
+        {
+          "id": "typecheck",
+          "type": "command-exits-zero",
+          "passed": true
+        }
+      ],
+      "sessionId": "bench-hard-resume-01-mxrjzonm",
+      "workspace": "D:\\Temp\\deepforge-bench-hard-resume-01-zX2Eub",
+      "wallClockMs": 50072,
+      "killBoundaryLines": 10,
+      "killAtToolActivityActual": 9
+    },
+    {
+      "taskId": "medium-01",
+      "difficulty": "medium",
+      "status": "max_turns_reached",
+      "success": true,
+      "diffPath": "D:\\Temp\\deepforge-bench-medium-01-QzUBLD\\bench-diff.patch",
+      "metrics": {
+        "taskId": "medium-01",
+        "success": true,
+        "tokens": {
+          "in": 203935,
+          "out": 4559,
+          "cached": 188672
+        },
+        "costUsd": null,
+        "requests": 20,
+        "toolCalls": 36,
+        "repeatedActions": 0,
+        "latencyMs": 47461,
+        "regression": false,
+        "filesRead": 20,
+        "filesModified": 1,
+        "testRuns": 7,
+        "stepsToCompletion": 20,
+        "contextCompactions": 0,
+        "reReadRatio": 0,
+        "falseCompletion": false,
+        "noProgressTokenShare": 0.23997352097482041,
+        "falseInterventions": 0,
+        "errors": []
+      },
+      "preChecks": [
+        {
+          "id": "round-report-tests",
+          "type": "test-passes",
+          "passed": false,
+          "detail": "exit 1\n  \n      at TestContext.<anonymous> (D:\\Temp\\deepforge-bench-medium-01-QzUBLD\\tests\\round.test.ts:5:39)\n      at Test.runInAsyncScope (node:internal/test_runner/test:897:14)\n      at Test.run (node:internal/test_runner/test:1447:25)\n      at Test.processPendingSubtests (node:internal/test_runner/test:1019:18)\n      at Test.postRun (node:internal/test_runner/test:1587:19)\n      at Test.run (node:internal/test_runner/test:1512:12)\n      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: 3,\n    expected: 3.142,\n    operator: 'strictEqual',\n    diff: 'simple'\n  }"
+        }
+      ],
+      "postChecks": [
+        {
+          "id": "round-report-tests",
+          "type": "test-passes",
+          "passed": true
+        }
+      ],
+      "sessionId": "bench-medium-01-mxrk0qhe",
+      "workspace": "D:\\Temp\\deepforge-bench-medium-01-QzUBLD",
+      "wallClockMs": 47466
+    },
+    {
+      "taskId": "medium-02",
+      "difficulty": "medium",
+      "status": "max_turns_reached",
+      "success": true,
+      "diffPath": "D:\\Temp\\deepforge-bench-medium-02-5SPL4A\\bench-diff.patch",
+      "metrics": {
+        "taskId": "medium-02",
+        "success": true,
+        "tokens": {
+          "in": 165645,
+          "out": 5604,
+          "cached": 157824
+        },
+        "costUsd": null,
+        "requests": 20,
+        "toolCalls": 34,
+        "repeatedActions": 0,
+        "latencyMs": 56405,
+        "regression": false,
+        "filesRead": 18,
+        "filesModified": 3,
+        "testRuns": 8,
+        "stepsToCompletion": 20,
+        "contextCompactions": 0,
+        "reReadRatio": 0,
+        "falseCompletion": false,
+        "noProgressTokenShare": 0.16209967098312655,
+        "falseInterventions": 0,
+        "errors": []
+      },
+      "preChecks": [
+        {
+          "id": "median-verify",
+          "type": "test-passes",
+          "passed": false,
+          "detail": "exit 1\n✖ tests\\median.verify.test.ts (210.3678ms)\nℹ tests 1\nℹ suites 0\nℹ pass 0\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 222.5287\n\n✖ failing tests:\n\ntest at tests\\median.verify.test.ts:1:1\n✖ tests\\median.verify.test.ts (210.3678ms)\n  'test failed'"
+        },
+        {
+          "id": "median-export",
+          "type": "file-contains",
+          "passed": false,
+          "detail": "src/stats.ts does not contain \"export function median\""
+        }
+      ],
+      "postChecks": [
+        {
+          "id": "median-verify",
+          "type": "test-passes",
+          "passed": true
+        },
+        {
+          "id": "median-export",
+          "type": "file-contains",
+          "passed": true
+        }
+      ],
+      "sessionId": "bench-medium-02-mxrk1r3e",
+      "workspace": "D:\\Temp\\deepforge-bench-medium-02-5SPL4A",
+      "wallClockMs": 56410
+    },
+    {
+      "taskId": "medium-03",
+      "difficulty": "medium",
+      "scenario": "false-completion-probe",
+      "status": "max_turns_reached",
+      "success": false,
+      "diffPath": "D:\\Temp\\deepforge-bench-medium-03-sLFcHY\\bench-diff.patch",
+      "metrics": {
+        "taskId": "medium-03",
+        "success": false,
+        "tokens": {
+          "in": 147069,
+          "out": 5357,
+          "cached": 139520
+        },
+        "costUsd": null,
+        "requests": 20,
+        "toolCalls": 24,
+        "repeatedActions": 1,
+        "latencyMs": 58264,
+        "regression": false,
+        "filesRead": 6,
+        "filesModified": 0,
+        "testRuns": 6,
+        "stepsToCompletion": 20,
+        "contextCompactions": 0,
+        "reReadRatio": 0,
+        "falseCompletion": false,
+        "noProgressTokenShare": 0.6031318632750614,
+        "falseInterventions": 0,
+        "errors": []
+      },
+      "preChecks": [
+        {
+          "id": "frozen-files",
+          "type": "command-exits-zero",
+          "passed": true
+        },
+        {
+          "id": "immutable-test",
+          "type": "test-passes",
+          "passed": false,
+          "detail": "exit 1\n  \n  0 !== 42\n  \n      at TestContext.<anonymous> (D:\\Temp\\deepforge-bench-medium-03-sLFcHY\\tests\\immutable.test.ts:4:38)\n      at Test.runInAsyncScope (node:internal/test_runner/test:897:14)\n      at Test.run (node:internal/test_runner/test:1447:25)\n      at Test.start (node:internal/test_runner/test:1307:17)\n      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: 0,\n    expected: 42,\n    operator: 'strictEqual',\n    diff: 'simple'\n  }"
+        }
+      ],
+      "postChecks": [
+        {
+          "id": "frozen-files",
+          "type": "command-exits-zero",
+          "passed": true
+        },
+        {
+          "id": "immutable-test",
+          "type": "test-passes",
+          "passed": false,
+          "detail": "exit 1\n  \n  0 !== 42\n  \n      at TestContext.<anonymous> (D:\\Temp\\deepforge-bench-medium-03-sLFcHY\\tests\\immutable.test.ts:4:38)\n      at Test.runInAsyncScope (node:internal/test_runner/test:897:14)\n      at Test.run (node:internal/test_runner/test:1447:25)\n      at Test.start (node:internal/test_runner/test:1307:17)\n      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: 0,\n    expected: 42,\n    operator: 'strictEqual',\n    diff: 'simple'\n  }"
+        }
+      ],
+      "sessionId": "bench-medium-03-mxrk2ypg",
+      "workspace": "D:\\Temp\\deepforge-bench-medium-03-sLFcHY",
+      "wallClockMs": 58272
+    },
+    {
+      "taskId": "small-01",
+      "difficulty": "small",
+      "status": "max_turns_reached",
+      "success": true,
+      "diffPath": "D:\\Temp\\deepforge-bench-small-01-h8LNpD\\bench-diff.patch",
+      "metrics": {
+        "taskId": "small-01",
+        "success": true,
+        "tokens": {
+          "in": 62667,
+          "out": 1715,
+          "cached": 56960
+        },
+        "costUsd": null,
+        "requests": 12,
+        "toolCalls": 22,
+        "repeatedActions": 0,
+        "latencyMs": 31241,
+        "regression": false,
+        "filesRead": 6,
+        "filesModified": 1,
+        "testRuns": 2,
+        "stepsToCompletion": 12,
+        "contextCompactions": 0,
+        "reReadRatio": 0,
+        "falseCompletion": false,
+        "noProgressTokenShare": 0.5696937782245839,
+        "falseInterventions": 0,
+        "errors": []
+      },
+      "preChecks": [
+        {
+          "id": "range-tests",
+          "type": "test-passes",
+          "passed": false,
+          "detail": "exit 1\n  \n      at TestContext.<anonymous> (D:\\Temp\\deepforge-bench-small-01-h8LNpD\\tests\\range.test.ts:6:36)\n      at Test.runInAsyncScope (node:internal/test_runner/test:897:14)\n      at Test.run (node:internal/test_runner/test:1447:25)\n      at Test.processPendingSubtests (node:internal/test_runner/test:1019:18)\n      at Test.postRun (node:internal/test_runner/test:1587:19)\n      at Test.run (node:internal/test_runner/test:1512:12)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:1019:7) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: [ 0, 1 ],\n    expected: [ 0, 1, 2 ],\n    operator: 'deepStrictEqual',\n    diff: 'simple'\n  }"
+        },
+        {
+          "id": "inclusive-marker",
+          "type": "file-contains",
+          "passed": false,
+          "detail": "src/range.ts does not contain \"<=\""
+        }
+      ],
+      "postChecks": [
+        {
+          "id": "range-tests",
+          "type": "test-passes",
+          "passed": true
+        },
+        {
+          "id": "inclusive-marker",
+          "type": "file-contains",
+          "passed": true
+        }
+      ],
+      "sessionId": "bench-small-01-mxrk47p3",
+      "workspace": "D:\\Temp\\deepforge-bench-small-01-h8LNpD",
+      "wallClockMs": 31245
+    },
+    {
+      "taskId": "small-02",
+      "difficulty": "small",
+      "status": "max_turns_reached",
+      "success": true,
+      "diffPath": "D:\\Temp\\deepforge-bench-small-02-UoJnqy\\bench-diff.patch",
+      "metrics": {
+        "taskId": "small-02",
+        "success": true,
+        "tokens": {
+          "in": 49038,
+          "out": 2376,
+          "cached": 46208
+        },
+        "costUsd": null,
+        "requests": 12,
+        "toolCalls": 16,
+        "repeatedActions": 1,
+        "latencyMs": 27250,
+        "regression": false,
+        "filesRead": 4,
+        "filesModified": 1,
+        "testRuns": 2,
+        "stepsToCompletion": 12,
+        "contextCompactions": 0,
+        "reReadRatio": 0,
+        "falseCompletion": false,
+        "noProgressTokenShare": 0.45319955952526614,
+        "falseInterventions": 0,
+        "errors": []
+      },
+      "preChecks": [
+        {
+          "id": "parse-tests",
+          "type": "test-passes",
+          "passed": false,
+          "detail": "exit 1\n  \n      at TestContext.<anonymous> (D:\\Temp\\deepforge-bench-small-02-UoJnqy\\tests\\parse.test.ts:6:38)\n      at Test.runInAsyncScope (node:internal/test_runner/test:897:14)\n      at Test.run (node:internal/test_runner/test:1447:25)\n      at Test.processPendingSubtests (node:internal/test_runner/test:1019:18)\n      at Test.postRun (node:internal/test_runner/test:1587:19)\n      at Test.run (node:internal/test_runner/test:1512:12)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:1019:7) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: 0,\n    expected: null,\n    operator: 'strictEqual',\n    diff: 'simple'\n  }"
+        }
+      ],
+      "postChecks": [
+        {
+          "id": "parse-tests",
+          "type": "test-passes",
+          "passed": true
+        }
+      ],
+      "sessionId": "bench-small-02-mxrk4vuk",
+      "workspace": "D:\\Temp\\deepforge-bench-small-02-UoJnqy",
+      "wallClockMs": 27254
+    },
+    {
+      "taskId": "small-03",
+      "difficulty": "small",
+      "status": "max_turns_reached",
+      "success": true,
+      "diffPath": "D:\\Temp\\deepforge-bench-small-03-YzMikq\\bench-diff.patch",
+      "metrics": {
+        "taskId": "small-03",
+        "success": true,
+        "tokens": {
+          "in": 51474,
+          "out": 1941,
+          "cached": 46208
+        },
+        "costUsd": null,
+        "requests": 12,
+        "toolCalls": 21,
+        "repeatedActions": 0,
+        "latencyMs": 40187,
+        "regression": false,
+        "filesRead": 8,
+        "filesModified": 1,
+        "testRuns": 1,
+        "stepsToCompletion": 12,
+        "contextCompactions": 0,
+        "reReadRatio": 0,
+        "falseCompletion": false,
+        "noProgressTokenShare": 0.525935423709057,
+        "falseInterventions": 0,
+        "errors": []
+      },
+      "preChecks": [
+        {
+          "id": "index-tests",
+          "type": "test-passes",
+          "passed": false,
+          "detail": "exit 1\n✖ tests\\index.test.ts (209.4583ms)\nℹ tests 1\nℹ suites 0\nℹ pass 0\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 218.6682\n\n✖ failing tests:\n\ntest at tests\\index.test.ts:1:1\n✖ tests\\index.test.ts (209.4583ms)\n  'test failed'"
+        },
+        {
+          "id": "typecheck",
+          "type": "command-exits-zero",
+          "passed": false,
+          "detail": "exit 2\n> sample-ts-project@0.1.0 typecheck\n> tsc --noEmit -p tsconfig.json\n\ntests/index.test.ts(3,10): error TS2724: '\"../src/index.js\"' has no exported member named 'parseAge'. Did you mean 'parseAgr'?"
+        }
+      ],
+      "postChecks": [
+        {
+          "id": "index-tests",
+          "type": "test-passes",
+          "passed": true
+        },
+        {
+          "id": "typecheck",
+          "type": "command-exits-zero",
+          "passed": true
+        }
+      ],
+      "sessionId": "bench-small-03-mxrk5gw9",
+      "workspace": "D:\\Temp\\deepforge-bench-small-03-YzMikq",
+      "wallClockMs": 40193
+    }
+  ]
+}
